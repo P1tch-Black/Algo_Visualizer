@@ -15,17 +15,17 @@ import flet as ft
 # ---------------------------------------------------------
 # Palette
 # ---------------------------------------------------------
-BASE = "#FAF7F2"
-SHADOW_DARK = "#D5CCBF"
-SHADOW_LIGHT = "#FFFFFF"
+BASE = "#EFE9E0"   # a step below white so the white highlight shows
+SHADOW_DARK = "#CDC1AF"
+SHADOW_LIGHT = "#FDFCFA"  # white toned down 15% toward the page color
 TEXT_PRIMARY = "#3A3430"
-TEXT_MUTED = "#7A7068"
-DIVIDER = "#E6DFD4"
+TEXT_MUTED = "#6F655C"  # a bit darker to stay readable on the new base
+DIVIDER = "#DED4C6"
 ACCENT = "#4C7BD9"
 PRESSED_TEXT = "#5C0C20"  # text/icon color for pressed-in items
 NAV_ICON = "#5A524C"                      # sidebar icon color (unselected)
-INSET_GRADIENT = ["#EBE4D8", "#FDFBF8"]   # pressed-in fill
-INSET_BORDER = "#E2DACD"                  # pressed-in outline
+INSET_GRADIENT = ["#E2D9CB", "#F7F2EA"]   # pressed-in fill
+INSET_BORDER = "#DCD2C3"                  # pressed-in outline
 
 # Colors for visualization states (soft pastels that suit neomorphism).
 STATE_COLORS = {
@@ -41,7 +41,13 @@ STATE_COLORS = {
 # ---------------------------------------------------------
 # Core surface styles (raised vs. pressed-in)
 # ---------------------------------------------------------
+# How far the white highlight sits from an element, compared with the dark
+# shadow (1.0 = same distance, 0.9 = 10% closer).
+LIGHT_SHADOW_DISTANCE = 0.9
+
+
 def raised_shadow(distance=6, blur=12):
+  light = distance * LIGHT_SHADOW_DISTANCE
   return [
       ft.BoxShadow(
           blur_radius=blur,
@@ -53,7 +59,7 @@ def raised_shadow(distance=6, blur=12):
           blur_radius=blur,
           spread_radius=1,
           color=SHADOW_LIGHT,
-          offset=ft.Offset(-distance, -distance),
+          offset=ft.Offset(-light, -light),
       ),
   ]
 
@@ -299,7 +305,7 @@ def set_nav_active(item, active):
 # ---------------------------------------------------------
 # Header bar
 # ---------------------------------------------------------
-HEADER_COLOR = "#FAF7F2"
+HEADER_COLOR = BASE  # the header sits on the page color
 HEADER_TEXT = "#FAF7F2"
 HEADER_SUBTEXT = "#E8C9C9"
 
@@ -414,7 +420,7 @@ def flag_field(field, on=True):
     box.border = ft.Border.all(1.5, PRESSED_TEXT)
     _flagged.add(id(field))
   else:
-    box.border = ft.Border.all(1, globals().get("INSET_BORDER", "#E2DACD"))
+    box.border = ft.Border.all(1, globals().get("INSET_BORDER", "#DCD2C3"))
     _flagged.discard(id(field))
 
 

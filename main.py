@@ -165,9 +165,9 @@ def set_window_icon(hwnd):
     pass
 
 # Title bar colors (Windows 11 only; Windows 10 ignores these safely)
-TITLE_BAR_COLOR = "#FAF7F2"   # bar background
+TITLE_BAR_COLOR = "#EFE9E0"   # bar background (same as the page)
 TITLE_BAR_TEXT = "#3A3430"    # title text
-TITLE_BAR_BORDER = "#E6DFD4"  # thin window outline
+TITLE_BAR_BORDER = "#DED4C6"  # thin window outline
 TITLE_BAR_DARK = False        # True if the bar is dark (makes the buttons white)
 
 # For a maroon bar instead, use:

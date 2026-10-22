@@ -91,11 +91,8 @@ def build(page):
   handles = {}
 
   # ------------------------------------------------------------ status text
-  status = ft.Text("", size=13, color=neo_ui.TEXT_MUTED, max_lines=2,
-                   overflow=ft.TextOverflow.ELLIPSIS)
-
-  def say(text):
-    status.value = text
+  # say(text) for normal messages, say(text, "error") for problems
+  status, say = neo_ui.make_status()
 
   # -------------------------------------------------------------- live code
   code = CodePanel(width=CODE_PANEL_WIDTH)
@@ -407,7 +404,8 @@ def build(page):
   )
 
   new_random = neo_button("New random", ft.Icons.SHUFFLE_ROUNDED,
-                          on_click=on_new_random)
+                          on_click=on_new_random,
+                          tooltip="Make a new random graph")
   handles["new_random"] = new_random
   first_row = ft.Row(
       graph_row.controls + [ft.Container(width=8), new_random],
@@ -465,6 +463,7 @@ def build(page):
 
   playback = handles["playback"]
   playback["play"].on_click = on_play
+  handles["is_running"] = lambda: st["running"]
   playback["pause"].on_click = on_pause
   playback["step"].on_click = on_step
   playback["reset"].on_click = on_reset

@@ -28,10 +28,11 @@ CONFIG = dict(
     subtitle="LIFO Operations: Push, Pop, Peek",
     placeholder="The vertical stack will be drawn here.",
     actions=[
-        ("Push", ft.Icons.ADD_ROUNDED),
-        ("Pop", ft.Icons.REMOVE_ROUNDED),
-        ("Peek", ft.Icons.VISIBILITY_ROUNDED),
-        ("Clear", getattr(ft.Icons, "CLEAR_ALL_ROUNDED", ft.Icons.REMOVE_ROUNDED)),
+        ("Push", ft.Icons.ADD_ROUNDED, "Add to the top  (Enter)"),
+        ("Pop", ft.Icons.REMOVE_ROUNDED, "Remove the top item"),
+        ("Peek", ft.Icons.VISIBILITY_ROUNDED, "Look at the top item"),
+        ("Clear", getattr(ft.Icons, "CLEAR_ALL_ROUNDED", ft.Icons.REMOVE_ROUNDED),
+         "Empty the stack"),
     ],
     input_hint="Value (blank = random)",
 )
@@ -64,11 +65,8 @@ def build(page):
   handles = {}
 
   # ------------------------------------------------------------ status text
-  status = ft.Text("", size=13, color=neo_ui.TEXT_MUTED, max_lines=2,
-                   overflow=ft.TextOverflow.ELLIPSIS)
-
-  def say(text):
-    status.value = text
+  # say(text) for normal messages, say(text, "error") for problems
+  status, say = neo_ui.make_status()
 
   # -------------------------------------------------------------- live code
   code = CodePanel(width=CODE_PANEL_WIDTH)
@@ -109,7 +107,7 @@ def build(page):
       )
     elif i == 0 and not items:
       inner = ft.Container(
-          content=ft.Text("(empty)", size=14, italic=True,
+          content=ft.Text("(empty) Push a value", size=13, italic=True,
                           color=neo_ui.TEXT_MUTED),
           alignment=ft.Alignment(0, 0),
           expand=True,
@@ -183,7 +181,7 @@ def build(page):
     st["flash"] = None
     show_step(None)
     if message:
-      say(message)
+      say(message, neo_ui.message_kind(message))
     paint()
 
   def delay_seconds():
@@ -201,7 +199,7 @@ def build(page):
       return False
     st["flash"] = state["flash"]
     show_step(step)
-    say(state["message"])
+    say(state["message"], neo_ui.message_kind(state["message"]))
     paint()
     return True
 
@@ -224,7 +222,7 @@ def build(page):
 
   def busy():
     if st["running"]:
-      say("An operation is running. Pause or Reset it first.")
+      say("An operation is running. Pause or Reset it first.", "error")
       page.update()
       return True
     return False
@@ -258,7 +256,7 @@ def build(page):
     if st["running"]:
       return
     if st["gen"] is None:
-      say("Pick an operation first: Push, Pop or Peek.")
+      say("Pick an operation first: Push, Pop or Peek.", "error")
       page.update()
       return
     await run()
@@ -271,7 +269,7 @@ def build(page):
 
   def on_step(e):
     if st["gen"] is None:
-      say("Pick an operation first: Push, Pop or Peek.")
+      say("Pick an operation first: Push, Pop or Peek.", "error")
       page.update()
       return
     stop()
@@ -352,6 +350,8 @@ def build(page):
 
   buttons = handles["buttons"]
   buttons["Push"].on_click = on_push
+  handles["value_field"].on_submit = on_push  # Enter = Push
+  handles["is_running"] = lambda: st["running"]
   buttons["Pop"].on_click = on_pop
   buttons["Peek"].on_click = on_peek
   buttons["Clear"].on_click = on_clear

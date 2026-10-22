@@ -110,7 +110,8 @@ def neo_inset(content, padding=20, radius=16, **kwargs):
 # ---------------------------------------------------------
 # Buttons
 # ---------------------------------------------------------
-def neo_button(text, icon=None, on_click=None, accent=False, width=None):
+def neo_button(text, icon=None, on_click=None, accent=False, width=None,
+               tooltip=None):
   fg = "#FFFFFF" if accent else TEXT_PRIMARY
   items = []
   if icon:
@@ -130,6 +131,7 @@ def neo_button(text, icon=None, on_click=None, accent=False, width=None):
       border_radius=12,
       ink=True,
       width=width,
+      tooltip=tooltip,
       on_click=on_click,
   )
   make_raised(btn, 5, 10)
@@ -209,7 +211,7 @@ def set_nav_active(item, active):
     text.color = PRESSED_TEXT
   else:
     make_raised(item, 5, 10)
-    icon.color = "#5A524C"
+    icon.color = NAV_ICON
     text.color = TEXT_PRIMARY
 
 
@@ -277,8 +279,87 @@ def neo_header(title, subtitle, logo, on_logo_click, logo_size=56):
 # ---------------------------------------------------------
 # Inputs
 # ---------------------------------------------------------
-def neo_text_field(hint, width=170):
-  """Returns (box, field). Read the value from field.value."""
+# Which text box has the keyboard focus (None = nobody is typing). The
+# keyboard shortcuts in main.py are ignored while someone is typing.
+_typing = {"field": None}
+# Each text field's surrounding box, so a wrong entry can outline it.
+_field_boxes = {}
+_flagged = set()
+
+
+def is_typing():
+  return _typing["field"] is not None
+
+
+def stop_typing():
+  """Forget the focused box (e.g. after switching pages)."""
+  _typing["field"] = None
+
+
+def _safe_update(control):
+  try:
+    control.update()
+  except Exception:
+    pass  # not on the page yet
+
+
+def _run_quietly(result):
+  """Newer Flet makes some methods (focus, scroll_to) async: schedule the
+  coroutine and ignore its errors."""
+  import asyncio
+  if not asyncio.iscoroutine(result):
+    return
+
+  async def runner():
+    try:
+      await result
+    except Exception:
+      pass
+
+  try:
+    asyncio.get_running_loop().create_task(runner())
+  except RuntimeError:
+    result.close()
+
+
+def flag_field(field, on=True):
+  """Outline a text box in the warning color (on=False removes it).
+  The outline also disappears by itself once the user edits the box."""
+  box = _field_boxes.get(id(field))
+  if box is None:
+    return
+  if on:
+    box.border = ft.Border.all(1.5, PRESSED_TEXT)
+    _flagged.add(id(field))
+  else:
+    box.border = ft.Border.all(1, globals().get("INSET_BORDER", "#E2DACD"))
+    _flagged.discard(id(field))
+
+
+def focus_field(field):
+  """Put the cursor in a text box (ignored if it isn't on screen)."""
+  try:
+    _run_quietly(field.focus())
+  except Exception:
+    pass
+
+
+def neo_text_field(hint, width=170, on_submit=None):
+  """Returns (box, field). Read the value from field.value.
+  on_submit runs when Enter is pressed in the box."""
+
+  def on_focus(e):
+    _typing["field"] = id(field)
+
+  def on_blur(e):
+    if _typing["field"] == id(field):
+      _typing["field"] = None
+
+  def on_change(e):
+    if id(field) in _flagged:
+      flag_field(field, False)
+      _safe_update(box)
+
   field = ft.TextField(
       hint_text=hint,
       border=ft.InputBorder.NONE,
@@ -289,10 +370,76 @@ def neo_text_field(hint, width=170):
       content_padding=ft.Padding.symmetric(horizontal=14, vertical=10),
       dense=True,
       width=width,
+      on_focus=on_focus,
+      on_blur=on_blur,
+      on_change=on_change,
+      on_submit=on_submit,
   )
   box = ft.Container(content=field, border_radius=12)
   make_inset(box)
+  _field_boxes[id(field)] = box
   return box, field
+
+
+# ---------------------------------------------------------
+# Status line (bottom bar of every topic page)
+# ---------------------------------------------------------
+def _icon(name, fallback="INFO_OUTLINE"):
+  return getattr(ft.Icons, name, getattr(ft.Icons, fallback, None))
+
+
+def _set_icon(icon_control, value):
+  """Change an Icon's picture (the property is `icon` in newer Flet and
+  `name` in older versions)."""
+  if hasattr(icon_control, "icon"):
+    icon_control.icon = value
+  else:
+    icon_control.name = value
+
+
+# Words that mark a step message as a problem (shown in the warning style).
+_PROBLEM_WORDS = ("overflow", "underflow", "not found", "nothing to",
+                  "is empty.")
+
+
+def message_kind(text):
+  """"error" for messages about a failed operation, otherwise "info"."""
+  lowered = (text or "").lower()
+  return "error" if any(w in lowered for w in _PROBLEM_WORDS) else "info"
+
+
+def make_status(text="", max_lines=2):
+  """A status message with an optional icon in front.
+  Returns (control, say). Use say(text) for normal messages,
+  say(text, "error") for problems (warning icon, accent color) and
+  say(text, "success") for finished results (check icon)."""
+  icon = ft.Icon(_icon("ERROR_OUTLINE_ROUNDED"), size=16,
+                 color=PRESSED_TEXT, visible=False)
+  label = ft.Text(text, size=13, color=TEXT_MUTED, max_lines=max_lines,
+                  overflow=ft.TextOverflow.ELLIPSIS, expand=True)
+  row = ft.Row([icon, label], spacing=6,
+               vertical_alignment=ft.CrossAxisAlignment.CENTER)
+
+  def say(message, kind="info"):
+    label.value = message
+    if kind == "error":
+      _set_icon(icon, _icon("ERROR_OUTLINE_ROUNDED"))
+      icon.color = PRESSED_TEXT
+      icon.visible = True
+      label.color = PRESSED_TEXT
+      label.weight = ft.FontWeight.W_600
+    elif kind == "success":
+      _set_icon(icon, _icon("CHECK_CIRCLE_OUTLINE_ROUNDED"))
+      icon.color = PRESSED_TEXT
+      icon.visible = True
+      label.color = TEXT_PRIMARY
+      label.weight = ft.FontWeight.W_600
+    else:
+      icon.visible = False
+      label.color = TEXT_MUTED
+      label.weight = ft.FontWeight.NORMAL
+
+  return row, say
 
 
 def neo_slider(min_value, max_value, value, width=170, on_change=None):
@@ -415,8 +562,11 @@ def build_view(
     handles["value_field"] = value_field
     buttons = {}
     controls = [value_box]
-    for label, icon in actions:
-      buttons[label] = neo_button(label, icon)
+    for action in actions:
+      # (label, icon) or (label, icon, tooltip)
+      label, icon = action[0], action[1]
+      tip = action[2] if len(action) > 2 else None
+      buttons[label] = neo_button(label, icon, tooltip=tip)
       controls.append(buttons[label])
     handles["buttons"] = buttons
     items.append(
@@ -463,13 +613,16 @@ def build_view(
 
   # Playback bar
   if playback:
+    # The keys in brackets are the keyboard shortcuts (see main.py).
     play = neo_icon_button(
-        ft.Icons.PLAY_ARROW_ROUNDED, "Play", accent=True
+        ft.Icons.PLAY_ARROW_ROUNDED, "Play  (Space)", accent=True
     )
-    pause = neo_icon_button(ft.Icons.PAUSE_ROUNDED, "Pause")
-    step = neo_icon_button(ft.Icons.SKIP_NEXT_ROUNDED, "Step")
-    reset = neo_icon_button(ft.Icons.REPLAY_ROUNDED, "Reset")
+    pause = neo_icon_button(ft.Icons.PAUSE_ROUNDED, "Pause  (Space)")
+    step = neo_icon_button(ft.Icons.SKIP_NEXT_ROUNDED, "Step  (→)")
+    reset = neo_icon_button(ft.Icons.REPLAY_ROUNDED, "Reset  (R)")
     speed_box, speed_slider = neo_slider(1, 10, 5, width=160)
+    speed_slider.divisions = 9     # whole steps 1..10
+    speed_slider.label = "{value}"  # shows the speed while dragging
     handles["playback"] = {
         "play": play,
         "pause": pause,

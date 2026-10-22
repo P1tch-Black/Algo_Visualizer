@@ -37,9 +37,10 @@ CONFIG = dict(
     placeholder="The binary tree will be drawn here.",
     algorithms=["Pre-order", "In-order", "Post-order"],
     actions=[
-        ("Insert", ft.Icons.ADD_ROUNDED),
-        ("Random", ft.Icons.SHUFFLE_ROUNDED),
-        ("Clear", getattr(ft.Icons, "CLEAR_ALL_ROUNDED", ft.Icons.REMOVE_ROUNDED)),
+        ("Insert", ft.Icons.ADD_ROUNDED, "Add the value to the tree  (Enter)"),
+        ("Random", ft.Icons.SHUFFLE_ROUNDED, "Make a random tree"),
+        ("Clear", getattr(ft.Icons, "CLEAR_ALL_ROUNDED", ft.Icons.REMOVE_ROUNDED),
+         "Remove every node"),
     ],
     input_hint="Value, e.g. 42",
 )
@@ -125,11 +126,8 @@ def build(page):
   handles = {}
 
   # ------------------------------------------------------------ status text
-  status = ft.Text("", size=13, color=neo_ui.TEXT_MUTED, max_lines=2,
-                   overflow=ft.TextOverflow.ELLIPSIS)
-
-  def say(text):
-    status.value = text
+  # say(text) for normal messages, say(text, "error") for problems
+  status, say = neo_ui.make_status()
 
   # -------------------------------------------------------------- live code
   code = CodePanel(width=CODE_PANEL_WIDTH)
@@ -297,22 +295,27 @@ def build(page):
     page.update()
 
   # ------------------------------------------------------------ tree changes
+  def bad_input(message):
+    say(message, "error")
+    neo_ui.flag_field(handles["value_field"])
+    neo_ui.focus_field(handles["value_field"])
+    page.update()
+
   def on_insert(e):
     field = handles["value_field"]
     text = (field.value or "").strip()
     try:
       value = int(text)
     except ValueError:
-      say("Type a whole number to insert, e.g. 42.")
-      page.update()
+      bad_input("Type a whole number to insert, e.g. 42.")
       return
     if not -MAX_VALUE <= value <= MAX_VALUE:
-      say(f"Use a number from -{MAX_VALUE} to {MAX_VALUE}.")
-      page.update()
+      bad_input(f"Use a number from -{MAX_VALUE} to {MAX_VALUE}.")
       return
     tree = st["tree"]
     if tree.root is not None and len(_layout(tree.root)[0]) >= MAX_NODES:
-      say(f"The tree is full ({MAX_NODES} nodes). Press Clear or Random.")
+      say(f"The tree is full ({MAX_NODES} nodes). Press Clear or Random.",
+          "error")
       page.update()
       return
     clear_run()
@@ -321,7 +324,8 @@ def build(page):
       say(f"Inserted {value}: smaller values go left, bigger values go right.")
     else:
       st["new_value"] = None
-      say(f"{value} is already in the tree (a BST keeps each value once).")
+      say(f"{value} is already in the tree (a BST keeps each value once).",
+          "error")
     field.value = ""
     paint()
     page.update()
@@ -438,6 +442,8 @@ def build(page):
 
   buttons = handles["buttons"]
   buttons["Insert"].on_click = on_insert
+  handles["value_field"].on_submit = on_insert  # Enter = Insert
+  handles["is_running"] = lambda: st["running"]
   buttons["Random"].on_click = on_random
   buttons["Clear"].on_click = on_clear
   playback = handles["playback"]

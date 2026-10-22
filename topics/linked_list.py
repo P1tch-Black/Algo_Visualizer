@@ -36,10 +36,11 @@ CONFIG = dict(
     placeholder="Visual node boxes and pointer links will be drawn here.",
     algorithms=["Singly", "Doubly", "Circular"],
     actions=[
-        ("Insert", ft.Icons.ADD_ROUNDED),
-        ("Delete", ft.Icons.REMOVE_ROUNDED),
-        ("Search", ft.Icons.SEARCH_ROUNDED),
-        ("Random", ft.Icons.SHUFFLE_ROUNDED),
+        ("Insert", ft.Icons.ADD_ROUNDED,
+         "Insert the data at the position  (Enter)"),
+        ("Delete", ft.Icons.REMOVE_ROUNDED, "Delete by data or by position"),
+        ("Search", ft.Icons.SEARCH_ROUNDED, "Find by data or by position"),
+        ("Random", ft.Icons.SHUFFLE_ROUNDED, "Make a random list"),
     ],
     input_hint="Data",
 )
@@ -94,11 +95,8 @@ def build(page):
   handles = {}
 
   # ------------------------------------------------------------ status text
-  status = ft.Text("", size=13, color=neo_ui.TEXT_MUTED, max_lines=2,
-                   overflow=ft.TextOverflow.ELLIPSIS)
-
-  def say(text):
-    status.value = text
+  # say(text) for normal messages, say(text, "error") for problems
+  status, say = neo_ui.make_status()
 
   # -------------------------------------------------------------- live code
   code = CodePanel(width=CODE_PANEL_WIDTH)
@@ -293,7 +291,7 @@ def build(page):
       return False
     st["marks"] = dict(state["marks"])
     show_method(state["method"])
-    say(state["message"])
+    say(state["message"], neo_ui.message_kind(state["message"]))
     paint()
     return True
 
@@ -316,35 +314,40 @@ def build(page):
 
   def busy():
     if st["running"]:
-      say("An operation is running. Pause or Reset it first.")
+      say("An operation is running. Pause or Reset it first.", "error")
       page.update()
       return True
     return False
 
-  def fail(message):
-    say(message)
+  def fail(message, field=None):
+    """Show a problem; `field` is the text box to outline and focus."""
+    say(message, "error")
+    if field is not None:
+      neo_ui.flag_field(field)
+      neo_ui.focus_field(field)
     page.update()
 
   def read_position(low, high):
     """The number in the Position box, or None (after saying why)."""
     text = (position_field.value or "").strip()
     if not text:
-      fail("Type a position in the Position box.")
+      fail("Type a position in the Position box.", position_field)
       return None
     try:
       pos = int(text)
     except ValueError:
-      fail("The position must be a whole number.")
+      fail("The position must be a whole number.", position_field)
       return None
     if not low <= pos <= high:
-      fail(f"The position must be from {low} to {high}.")
+      fail(f"The position must be from {low} to {high}.", position_field)
       return None
     return pos
 
   def read_data(purpose):
     text = (handles["value_field"].value or "").strip()
     if not text:
-      fail(f"Type the data to {purpose} in the Data box.")
+      fail(f"Type the data to {purpose} in the Data box.",
+           handles["value_field"])
       return None
     return logic.parse_value(text)
 
@@ -501,7 +504,8 @@ def build(page):
   # Inputs: Data (from build_view) + Position, and the "by" switch.
   value_box = actions_row.controls[0]
   handles["value_field"].width = 120
-  position_box, position_field = neo_text_field("Position", width=110)
+  position_box, position_field = neo_text_field("Position", width=110,
+                                                on_submit=on_insert)
   handles["position_field"] = position_field
   buttons = handles["buttons"]
   by_row, _get_by = neo_chip_group(["By data", "By position"],
@@ -576,6 +580,8 @@ def build(page):
 
   # Wire everything up.
   buttons["Insert"].on_click = on_insert
+  handles["value_field"].on_submit = on_insert  # Enter = Insert
+  handles["is_running"] = lambda: st["running"]
   buttons["Delete"].on_click = on_delete
   buttons["Search"].on_click = on_search
   buttons["Random"].on_click = on_random

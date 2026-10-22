@@ -268,8 +268,11 @@ def main(page: ft.Page):
 
   # Sidebar navigation
   nav_items = {}
+  current = {"view": "Home"}
 
   def set_view(view_name):
+    current["view"] = view_name
+    neo_ui.stop_typing()  # the text box on the old page no longer has focus
     content_area.content = views[view_name]
     for name, item in nav_items.items():
       set_nav_active(item, name == view_name)
@@ -525,6 +528,36 @@ def main(page: ft.Page):
       horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
   )
   page.add(root)
+
+  # Keyboard shortcuts for the topic pages (ignored while typing in a box):
+  #   Space        play / pause
+  #   Right arrow  one step
+  #   R            reset
+  async def on_key(e):
+    if neo_ui.is_typing():
+      return
+    if any(getattr(e, m, False) for m in ("ctrl", "alt", "meta")):
+      return  # leave Ctrl+R, Alt+..., etc. alone
+    h = handles_by_view.get(current["view"])
+    if not h or "playback" not in h:
+      return  # Home page
+    key = getattr(e, "key", "") or ""
+    name = "space" if key == " " else key.replace(" ", "").lower()
+    playback = h["playback"]
+    if name == "space":
+      running = h.get("is_running", lambda: False)()
+      button = playback["pause" if running else "play"]
+    elif name == "arrowright":
+      button = playback["step"]
+    elif name == "r":
+      button = playback["reset"]
+    else:
+      return
+    result = button.on_click(e)
+    if asyncio.iscoroutine(result):
+      await result
+
+  page.on_keyboard_event = on_key
 
   # Window was launched hidden: center it, then reveal it.
   def center_then_show():

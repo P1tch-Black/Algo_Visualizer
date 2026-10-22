@@ -31,8 +31,9 @@ CONFIG = dict(
         "Counting", "Radix", "Quick",
     ],
     actions=[
-        ("Create", ft.Icons.ADD_ROUNDED),
-        ("Random", ft.Icons.SHUFFLE_ROUNDED),
+        ("Create", ft.Icons.ADD_ROUNDED,
+         "Use the numbers you typed  (Enter)"),
+        ("Random", ft.Icons.SHUFFLE_ROUNDED, "Make a random array"),
     ],
     input_hint="e.g. 5, 3, 8, 1",
     legend=["default", "comparing", "swapping", "sorted"],
@@ -177,10 +178,8 @@ def build(page):
   handles = {}
 
   # ------------------------------------------------------------ status text
-  status = ft.Text("Press Play to start", size=13, color=neo_ui.TEXT_MUTED)
-
-  def say(text):
-    status.value = text
+  # say(text) for normal messages, say(text, "error") for problems
+  status, say = neo_ui.make_status("Press Play to start", max_lines=1)
 
   def say_step(state):
     # Each algorithm writes its own status text into state["message"].
@@ -644,7 +643,7 @@ def build(page):
   def supported():
     if algo_info():
       return True
-    say(f"{st['algo']} sort isn't connected yet")
+    say(f"{st['algo']} sort isn't connected yet", "error")
     page.update()
     return False
 
@@ -663,7 +662,7 @@ def build(page):
       st["extra"]["title"] = None
     set_step(None)
     paint()
-    say("Sorted!")
+    say("Sorted!", "success")
 
   def advance():
     """Run one step of the algorithm. Returns False when it has finished."""
@@ -743,10 +742,14 @@ def build(page):
           handles["value_field"].value or "", low=low, high=high
       )
     except ValueError as err:
-      say(str(err))
+      say(str(err), "error")
+      neo_ui.flag_field(handles["value_field"])
+      neo_ui.focus_field(handles["value_field"])
       page.update()
       return
+    neo_ui.flag_field(handles["value_field"], False)
     new_array(values)
+    say(f"Created an array of {len(values)} numbers. Press Play to sort it.")
     page.update()
 
   def on_random(e):
@@ -915,8 +918,6 @@ def build(page):
       [ft.Text("Size", size=13, color=neo_ui.TEXT_MUTED), size_box]
   )
   # The status text takes the empty space in the middle of the playback bar.
-  status.max_lines = 1
-  status.overflow = ft.TextOverflow.ELLIPSIS
   for i, control in enumerate(playback_row.controls):
     if getattr(control, "expand", None) is True and getattr(control, "content", None) is None:
       playback_row.controls[i] = ft.Container(
@@ -928,6 +929,8 @@ def build(page):
 
   # Wire the buttons to the logic.
   handles["buttons"]["Create"].on_click = on_create
+  handles["value_field"].on_submit = on_create  # Enter = Create
+  handles["is_running"] = lambda: st["running"]
   handles["buttons"]["Random"].on_click = on_random
   playback = handles["playback"]
   playback["play"].on_click = on_play

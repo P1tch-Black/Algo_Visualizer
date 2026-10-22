@@ -50,6 +50,12 @@ SPROUT_MS = 150       # sidebar rising out of the background
 SIDEBAR_WIDTH = 250   # width of the full sidebar card (icons + labels)
 RAIL_WIDTH = 90       # width of the icons-only sidebar shown on hover
 SIDEBAR_GAP = 20      # gap between the sidebar and the main panel
+
+# Page transition: the old page fades out, the new one fades in while
+# sliding up a little. Set PAGE_FADE_OUT_MS to 0 to switch instantly.
+PAGE_FADE_OUT_MS = 110
+PAGE_FADE_IN_MS = 240
+PAGE_SLIDE = 0.015    # how far the new page slides (fraction of its height)
 HOVER_OPEN_DELAY = 0.12   # seconds the mouse must rest on the logo to open
 HOVER_CLOSE_DELAY = 0.40  # grace period before closing after the mouse leaves
 
@@ -259,7 +265,13 @@ def main(page: ft.Page):
     page.window.left = left
     page.window.top = top
 
-  content_area = ft.Container(expand=True)
+  content_area = ft.Container(
+      expand=True,
+      opacity=1,
+      offset=ft.Offset(0, 0),
+      animate_opacity=ft.Animation(PAGE_FADE_IN_MS, ft.AnimationCurve.EASE_OUT),
+      animate_offset=ft.Animation(PAGE_FADE_IN_MS, ft.AnimationCurve.EASE_OUT),
+  )
 
   views = {}
   handles_by_view = {}
@@ -268,15 +280,53 @@ def main(page: ft.Page):
 
   # Sidebar navigation
   nav_items = {}
-  current = {"view": "Home"}
+  current = {"view": None, "token": 0, "shown": False}
 
-  def set_view(view_name):
-    current["view"] = view_name
-    neo_ui.stop_typing()  # the text box on the old page no longer has focus
+  def show_now(view_name):
     content_area.content = views[view_name]
     for name, item in nav_items.items():
       set_nav_active(item, name == view_name)
+
+  async def transition(view_name, token):
+    # 1) fade the old page out (the sidebar button changes right away)
+    for name, item in nav_items.items():
+      set_nav_active(item, name == view_name)
+    content_area.animate_opacity = ft.Animation(
+        PAGE_FADE_OUT_MS, ft.AnimationCurve.EASE_IN)
+    content_area.opacity = 0
     page.update()
+    await asyncio.sleep(PAGE_FADE_OUT_MS / 1000)
+    if token != current["token"]:
+      return  # another page was picked meanwhile; that one takes over
+    # 2) swap the page while invisible, placed slightly lower
+    content_area.animate_offset = None
+    content_area.offset = ft.Offset(0, PAGE_SLIDE)
+    content_area.content = views[view_name]
+    page.update()
+    await asyncio.sleep(0.02)
+    if token != current["token"]:
+      return
+    # 3) fade it in while it slides up into place
+    content_area.animate_opacity = ft.Animation(
+        PAGE_FADE_IN_MS, ft.AnimationCurve.EASE_OUT)
+    content_area.animate_offset = ft.Animation(
+        PAGE_FADE_IN_MS, ft.AnimationCurve.EASE_OUT)
+    content_area.opacity = 1
+    content_area.offset = ft.Offset(0, 0)
+    page.update()
+
+  def set_view(view_name):
+    if view_name == current["view"]:
+      return
+    current["view"] = view_name
+    current["token"] += 1
+    neo_ui.stop_typing()  # the text box on the old page no longer has focus
+    if not current["shown"] or PAGE_FADE_OUT_MS <= 0:
+      show_now(view_name)  # first page, before the window is shown
+      if current["shown"]:
+        page.update()
+      return
+    page.run_task(transition, view_name, current["token"])
 
   nav_col = ft.Column(spacing=12, tight=True)
   nav_entries = [("Home", ft.Icons.HOME_ROUNDED)] + [
@@ -528,6 +578,7 @@ def main(page: ft.Page):
       horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
   )
   page.add(root)
+  current["shown"] = True
 
   # Keyboard shortcuts for the topic pages (ignored while typing in a box):
   #   Space        play / pause

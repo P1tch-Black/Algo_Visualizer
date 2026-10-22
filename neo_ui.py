@@ -81,6 +81,43 @@ def make_inset(c):
   c.shadow = None
 
 
+# ---------------------------------------------------------
+# Press feedback: a clicked control sinks in for a moment, then pops back.
+# ---------------------------------------------------------
+PRESS_SCALE = 0.95    # how small a pressed control gets (1 = no shrink)
+PRESS_MS = 90         # how long it stays pressed before popping back
+
+
+def add_press_effect(control, rest_shadow=None, hover_shadow=None):
+  """Make `control` shrink (and flatten its shadow) while it is clicked.
+  rest_shadow / hover_shadow: functions returning the normal and hovered
+  shadow, for raised buttons. Leave them out to only shrink (chips, nav)."""
+  import asyncio
+
+  control.scale = 1
+  control.animate_scale = ft.Animation(PRESS_MS, ft.AnimationCurve.EASE_OUT)
+  state = {"hover": False, "token": 0}
+
+  async def on_tap_down(e):
+    state["token"] += 1
+    token = state["token"]
+    control.scale = PRESS_SCALE
+    if rest_shadow:
+      control.shadow = raised_shadow(1, 3)  # almost flat: pressed in
+    _safe_update(control)
+    await asyncio.sleep(PRESS_MS / 1000 + 0.04)
+    if token != state["token"]:
+      return  # pressed again meanwhile
+    control.scale = 1
+    if rest_shadow:
+      control.shadow = (hover_shadow if state["hover"] and hover_shadow
+                        else rest_shadow)()
+    _safe_update(control)
+
+  control.on_tap_down = on_tap_down
+  return state
+
+
 def _is_hover(e):
   hovered = getattr(e, "hovered", None)
   if hovered is not None:
@@ -138,8 +175,12 @@ def neo_button(text, icon=None, on_click=None, accent=False, width=None,
   if accent:
     btn.bgcolor = ACCENT
 
+  press = add_press_effect(btn, lambda: raised_shadow(5, 10),
+                           lambda: raised_shadow(7, 14))
+
   def on_hover(e):
-    if _is_hover(e):
+    press["hover"] = _is_hover(e)
+    if press["hover"]:
       e.control.shadow = raised_shadow(7, 14)
     else:
       e.control.shadow = raised_shadow(5, 10)
@@ -165,9 +206,13 @@ def neo_icon_button(icon, tooltip=None, on_click=None, accent=False, size=44):
   if accent:
     btn.bgcolor = ACCENT
 
+  press = add_press_effect(btn, lambda: raised_shadow(4, 8),
+                           lambda: raised_shadow(6, 12))
+
   def on_hover(e):
+    press["hover"] = _is_hover(e)
     e.control.shadow = (
-        raised_shadow(6, 12) if _is_hover(e) else raised_shadow(4, 8)
+        raised_shadow(6, 12) if press["hover"] else raised_shadow(4, 8)
     )
     e.control.update()
 
@@ -199,6 +244,7 @@ def neo_nav_item(title, icon, on_click):
       on_click=on_click,
   )
   make_raised(item, 5, 10)
+  add_press_effect(item)
   return item
 
 
@@ -500,6 +546,7 @@ def neo_chip_group(options, selected=None, on_change=None):
         ink=True,
         on_click=make_click(name),
     )
+    add_press_effect(chip)
     chips[name] = chip
 
   refresh()

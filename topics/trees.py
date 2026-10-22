@@ -25,6 +25,11 @@ import flet as ft
 import neo_ui
 from neo_ui import STATE_COLORS, build_view, neo_chip_group, neo_slider
 
+try:  # smooth lines; older Flet versions fall back to thin rotated bars
+  import flet.canvas as cv
+except Exception:  # pragma: no cover
+  cv = None
+
 from . import trees_logic as logic
 from .code_panel import CODE_FONT, CodePanel
 
@@ -173,6 +178,17 @@ def build(page):
         rotate=ft.Rotate(angle, alignment=ft.Alignment(-1, 0)),
     )
 
+  def edge_layer(edges, width, height):
+    """Every edge of the tree, drawn as smooth lines on one canvas."""
+    if cv is None:
+      return [edge_line(*e) for e in edges]
+    paint = ft.Paint(color=EDGE_COLOR, stroke_width=2,
+                     style=ft.PaintingStyle.STROKE,
+                     stroke_cap=ft.StrokeCap.ROUND)
+    lines = [cv.Line(x1=x1, y1=y1, x2=x2, y2=y2, paint=paint)
+             for x1, y1, x2, y2 in edges]
+    return [cv.Canvas(shapes=lines, left=0, top=0, width=width, height=height)]
+
   def node_circle(value, x, y, size):
     role = st["highlights"].get(value)
     if role is None and value == st["new_value"]:
@@ -208,7 +224,7 @@ def build(page):
           padding=40,
       )]
     else:
-      shapes = [edge_line(*e) for e in edges]
+      shapes = edge_layer(edges, width, height)
       for value, x, y in nodes:
         shapes.extend(node_circle(value, x, y, size))
       canvas_holder.controls = [ft.Stack(shapes, width=width, height=height)]

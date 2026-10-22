@@ -29,6 +29,11 @@ from neo_ui import (
     neo_slider,
 )
 
+try:  # smooth lines; older Flet versions fall back to thin rotated bars
+  import flet.canvas as cv
+except Exception:  # pragma: no cover
+  cv = None
+
 from . import dijkstra_logic as logic
 from .code_panel import CODE_FONT, CodePanel
 
@@ -145,6 +150,15 @@ def build(page):
         rotate=ft.Rotate(angle, alignment=ft.Alignment(-1, 0)),
     )
 
+  def edge_line(x1, y1, x2, y2, role):
+    """One edge as a smooth canvas line (or a bar on older Flet)."""
+    if cv is None:
+      return edge_bar(x1, y1, x2, y2, role)
+    color, thickness = EDGE_STYLE.get(role, EDGE_STYLE[None])
+    return cv.Line(x1=x1, y1=y1, x2=x2, y2=y2, paint=ft.Paint(
+        color=color, stroke_width=thickness, style=ft.PaintingStyle.STROKE,
+        stroke_cap=ft.StrokeCap.ROUND))
+
   def weight_label(x, y, weight, role):
     strong = role is not None
     return ft.Container(
@@ -164,13 +178,21 @@ def build(page):
     prev = f.extra["prev"] if f else {}
     pos = {name: (x * SCALE, y * SCALE) for name, (x, y) in graph.nodes.items()}
 
-    shapes = []
+    lines = []
     labels = []
-    for u, v, w in graph.edges:
+    # Plain edges first, highlighted ones last so they are drawn on top.
+    ordered = sorted(graph.edges, key=lambda e: highlights.get(
+        logic.edge_key(e[0], e[1])) is not None)
+    for u, v, w in ordered:
       role = highlights.get(logic.edge_key(u, v))
       (x1, y1), (x2, y2) = pos[u], pos[v]
-      shapes.append(edge_bar(x1, y1, x2, y2, role))
+      lines.append(edge_line(x1, y1, x2, y2, role))
       labels.append(weight_label((x1 + x2) / 2, (y1 + y2) / 2, w, role))
+    if cv is not None:
+      shapes = [cv.Canvas(shapes=lines, left=0, top=0, width=DRAW_WIDTH,
+                          height=DRAW_HEIGHT + 12)]
+    else:
+      shapes = lines
     shapes.extend(labels)  # weights on top of every edge
     half = NODE_SIZE / 2
     for name, (x, y) in pos.items():

@@ -14,7 +14,7 @@ To tweak a color, edit LIGHT or DARK below. Each role is used like this:
     DIVIDER         thin lines           PRESSED_TEXT text of selected items
     NAV_ICON        sidebar icons        CARD_ICON    Home card icons
     INSET_A/B       pressed-in fill (dark corner / light corner)
-    INSET_BORDER    pressed-in outline   PILL         toggle switch track
+    INSET_BORDER    pressed-in outline   PILL         (old switch track, unused)
     HIGHLIGHT       the active line in the live code panel (Sorting page)
     ACCENT          play button, sliders and other highlighted controls
 """
@@ -225,48 +225,67 @@ def match_theme(roots):
 # Sun / moon toggle switch
 # ---------------------------------------------------------
 def build_theme_switch(on_toggle, dark=False):
-  """A pill switch: white knob slides left/right, with a sun on the right
-  in light mode and a moon on the left in dark mode.
+  """A neomorphic switch: a pressed-in track with a raised knob.
+  The knob carries the current mode's icon (sun or moon) and slides to the
+  other side; the empty side shows the other mode's icon, faded.
   on_toggle(is_dark) is called when it is clicked.
   Returns (control, set_dark)."""
-  width, height, pad, knob_size = 64, 32, 4, 24
-  slide = ft.Animation(250, ft.AnimationCurve.EASE_IN_OUT)
+  width, height, pad = 64, 34, 4
+  knob_size = height - 2 * pad
+  slide = ft.Animation(260, ft.AnimationCurve.EASE_IN_OUT)
 
-  icon_layer = ft.Container(
+  def icon_for(is_dark):
+    return ft.Icons.DARK_MODE_ROUNDED if is_dark else ft.Icons.LIGHT_MODE_ROUNDED
+
+  # The faded icon on the empty side of the track.
+  hint_icon = ft.Icon(icon_for(True), size=15, color=neo_ui.TEXT_MUTED)
+  hint_layer = ft.Container(
+      content=hint_icon,
       width=width,
       height=height,
-      padding=ft.Padding.symmetric(horizontal=8),
+      padding=ft.Padding.symmetric(horizontal=10),
+  )
+  # The raised knob, with the current mode's icon.
+  knob_icon = ft.Icon(icon_for(False), size=16, color=neo_ui.PRESSED_TEXT)
+  knob = ft.Container(
+      content=knob_icon,
+      width=knob_size,
+      height=knob_size,
+      border_radius=knob_size / 2,
+      alignment=ft.Alignment(0, 0),
+      bgcolor=neo_ui.BASE,
+      shadow=neo_ui.raised_shadow(2, 5),
   )
   knob_layer = ft.Container(
+      content=knob,
       width=width,
       height=height,
       padding=pad,
       animate=slide,
-      content=ft.Container(
-          width=knob_size,
-          height=knob_size,
-          border_radius=knob_size / 2,
-          bgcolor="#FFFFFF",
-      ),
   )
   pill = ft.Container(
       width=width,
       height=height,
       border_radius=height / 2,
-      animate=slide,
       tooltip="Light / dark mode",
-      content=ft.Stack([icon_layer, knob_layer], width=width, height=height),
+      content=ft.Stack([hint_layer, knob_layer], width=width, height=height),
   )
+  neo_ui.make_inset(pill)  # pressed-in track, like the text boxes
+  neo_ui.hand_cursor(pill)
+
+  def set_picture(icon_control, value):
+    if hasattr(icon_control, "icon"):  # newer Flet
+      icon_control.icon = value
+    else:
+      icon_control.name = value
 
   def paint(is_dark):
+    # Only positions and pictures change here; colors follow the theme
+    # switch itself (apply_theme recolors everything).
     knob_layer.alignment = ft.Alignment(1 if is_dark else -1, 0)
-    icon_layer.alignment = ft.Alignment(-1 if is_dark else 1, 0)
-    icon_layer.content = ft.Icon(
-        ft.Icons.DARK_MODE_ROUNDED if is_dark else ft.Icons.LIGHT_MODE_ROUNDED,
-        size=16,
-        color="#FFFFFF",
-    )
-    pill.bgcolor = DARK["PILL"] if is_dark else LIGHT["PILL"]
+    hint_layer.alignment = ft.Alignment(-1 if is_dark else 1, 0)
+    set_picture(knob_icon, icon_for(is_dark))
+    set_picture(hint_icon, icon_for(not is_dark))
 
   is_dark_now = {"v": dark}
   paint(dark)

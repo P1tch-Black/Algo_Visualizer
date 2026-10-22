@@ -8,6 +8,7 @@ Usage (in main.py):
 import flet as ft
 
 from neo_ui import (
+    hand_cursor,
     TEXT_MUTED,
     TEXT_PRIMARY,
     DIVIDER,
@@ -67,7 +68,7 @@ def build_home(view_config, open_view):
       e.control.update()
 
     card.on_hover = on_hover
-    return card
+    return hand_cursor(card)  # hand pointer over the card
 
   cards = [
       topic_card(

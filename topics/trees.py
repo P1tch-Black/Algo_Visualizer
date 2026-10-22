@@ -417,6 +417,7 @@ def build(page):
   lang_row, _get_language = neo_chip_group(
       LANGUAGE_NAMES, selected=st["lang"], on_change=on_language
   )
+  handles["lang_row"] = lang_row  # main.py remembers the language
   lang_cell = ft.Container(content=lang_row)
   code.follow(lang_cell)
   handles["value_field"].width = 150

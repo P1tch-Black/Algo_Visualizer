@@ -399,7 +399,8 @@ def build(page):
   def graph_chips_select(kind):
     """Show `kind` as the selected graph chip (used by "New random")."""
     for chip in graph_row.controls:
-      if getattr(chip.content, "value", None) == kind and chip.on_click:
+      if (getattr(neo_ui.inner_content(chip), "value", None) == kind
+          and chip.on_click):
         chip.on_click(None)
         return
 
@@ -445,6 +446,7 @@ def build(page):
   lang_row, _get_language = neo_chip_group(
       LANGUAGE_NAMES, selected=st["lang"], on_change=on_language
   )
+  handles["lang_row"] = lang_row  # main.py remembers the language
   lang_cell = ft.Container(content=lang_row)
   code.follow(lang_cell)
   top_row = ft.Row(

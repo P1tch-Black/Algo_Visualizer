@@ -1,5 +1,6 @@
 import asyncio
 import ctypes
+import json
 import os
 import sys
 import threading
@@ -8,6 +9,7 @@ from ctypes import wintypes
 
 import flet as ft
 
+from about_page import build_about, build_help_overlay
 from home_page import build_home
 from topics import TOPICS
 import neo_ui
@@ -20,6 +22,7 @@ from neo_ui import (
     ACCENT,
     neo_card,
     neo_header,
+    neo_icon_button,
     neo_nav_item,
     raised_shadow,
     set_nav_active,
@@ -58,6 +61,39 @@ PAGE_FADE_IN_MS = 240
 PAGE_SLIDE = 0.015    # how far the new page slides (fraction of its height)
 HOVER_OPEN_DELAY = 0.12   # seconds the mouse must rest on the logo to open
 HOVER_CLOSE_DELAY = 0.40  # grace period before closing after the mouse leaves
+HEADER_BUTTON_GAP = 12    # space between the theme switch and the help button
+
+
+# ---------------------------------------------------------
+# Saved settings (theme, last page, each topic's speed and code language).
+# Stored in your user folder, not the project folder, so it never ends up
+# on GitHub. Delete the file to go back to the defaults.
+# ---------------------------------------------------------
+SETTINGS_DIR = os.path.join(
+    os.environ.get("APPDATA") or os.path.expanduser("~"), "AlgoLens"
+)
+SETTINGS_PATH = os.path.join(SETTINGS_DIR, "settings.json")
+
+
+def load_settings():
+  try:
+    with open(SETTINGS_PATH, encoding="utf-8") as f:
+      data = json.load(f)
+    if isinstance(data, dict):
+      data.setdefault("pages", {})
+      return data
+  except Exception:
+    pass  # first launch, or the file is broken: start fresh
+  return {"pages": {}}
+
+
+def save_settings(data):
+  try:
+    os.makedirs(SETTINGS_DIR, exist_ok=True)
+    with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
+      json.dump(data, f, indent=2)
+  except Exception:
+    pass  # saving is a convenience; never crash the app over it
 
 
 def find_logo_file():
@@ -276,6 +312,47 @@ def main(page: ft.Page):
   views = {}
   handles_by_view = {}
   topics_by_name = {topic.NAME: topic for topic in TOPICS}
+  settings = load_settings()
+  waiting_restore = []  # pages built before the window was shown
+
+  def page_settings(view_name):
+    return settings["pages"].setdefault(view_name, {})
+
+  def restore_page(view_name):
+    """Put back this page's saved speed and code language, and save them
+    again whenever they change."""
+    h = handles_by_view.get(view_name) or {}
+    saved = page_settings(view_name)
+
+    slider = h.get("speed_slider")
+    if slider is not None:
+      speed = saved.get("speed")
+      if isinstance(speed, (int, float)) and 1 <= speed <= 10:
+        slider.value = speed
+
+      def on_speed_done(e, s=slider):
+        page_settings(view_name)["speed"] = s.value
+        save_settings(settings)
+
+      slider.on_change_end = on_speed_done
+
+    lang_row = h.get("lang_row")
+    if lang_row is not None:
+      for chip in lang_row.controls:
+        label = getattr(neo_ui.inner_content(chip), "value", None)
+
+        def remember(e, original=chip.on_click, label=label):
+          original(e)
+          page_settings(view_name)["lang"] = label
+          save_settings(settings)
+
+        chip.on_click = remember
+      wanted = saved.get("lang")
+      for chip in lang_row.controls:
+        if wanted and getattr(neo_ui.inner_content(chip), "value",
+                              None) == wanted:
+          chip.on_click(None)  # selects it, like a click
+          break
 
   def ensure_view(view_name):
     """Topic pages are built the first time they are opened, so the app
@@ -285,6 +362,10 @@ def main(page: ft.Page):
     topic = topics_by_name[view_name]
     views[view_name], handles_by_view[view_name] = topic.build(page)
     match_theme([views[view_name]])
+    if current["shown"]:
+      restore_page(view_name)
+    else:
+      waiting_restore.append(view_name)  # done once the window is shown
 
   # Sidebar navigation
   nav_items = {}
@@ -329,6 +410,9 @@ def main(page: ft.Page):
     ensure_view(view_name)
     current["view"] = view_name
     current["token"] += 1
+    settings["view"] = view_name
+    if current["shown"]:
+      save_settings(settings)
     neo_ui.stop_typing()  # the text box on the old page no longer has focus
     if not current["shown"] or PAGE_FADE_OUT_MS <= 0:
       show_now(view_name)  # first page, before the window is shown
@@ -338,9 +422,12 @@ def main(page: ft.Page):
     page.run_task(transition, view_name, current["token"])
 
   nav_col = ft.Column(spacing=12, tight=True)
-  nav_entries = [("Home", ft.Icons.HOME_ROUNDED)] + [
-      (n, icon) for n, (icon, _) in VIEW_CONFIG.items()
-  ]
+  nav_entries = (
+      [("Home", ft.Icons.HOME_ROUNDED)]
+      + [(n, icon) for n, (icon, _) in VIEW_CONFIG.items()]
+      + [("About", getattr(ft.Icons, "INFO_OUTLINE_ROUNDED",
+                           ft.Icons.HOME_ROUNDED))]
+  )
   for name, icon in nav_entries:
 
     def make_handler(n):
@@ -373,7 +460,12 @@ def main(page: ft.Page):
 
   # Landing page: shown first, and opened by the "Home" sidebar button.
   views["Home"] = build_home(VIEW_CONFIG, set_view)
-  set_view("Home")
+  views["About"] = build_about()
+  # Open the page you were on last time (Home on the first launch).
+  start_view = settings.get("view")
+  if start_view not in views and start_view not in topics_by_name:
+    start_view = "Home"
+  set_view(start_view)
 
   # Sidebar behavior:
   #   hover the logo  -> a slim sidebar with only icons appears
@@ -396,7 +488,7 @@ def main(page: ft.Page):
   # Labels start hidden because the sidebar starts out icons-only.
   # (Each icon gets a tooltip with its name while the labels are hidden.)
   for nav_name, nav_item in nav_items.items():
-    label = nav_item.content.controls[1]
+    label = neo_ui.inner_content(nav_item).controls[1]
     label.visible = False
     nav_item.tooltip = nav_name
     try:
@@ -415,7 +507,7 @@ def main(page: ft.Page):
 
   async def show_labels():
     for nav_name, nav_item in nav_items.items():
-      label = nav_item.content.controls[1]
+      label = neo_ui.inner_content(nav_item).controls[1]
       label.visible = True
       nav_item.tooltip = None
       try:
@@ -425,7 +517,7 @@ def main(page: ft.Page):
     await step(0.03)
     for nav_item in nav_items.values():
       try:
-        nav_item.content.controls[1].opacity = 1
+        neo_ui.inner_content(nav_item).controls[1].opacity = 1
       except Exception:
         pass
     await step(0.18)
@@ -433,12 +525,12 @@ def main(page: ft.Page):
   async def hide_labels():
     for nav_item in nav_items.values():
       try:
-        nav_item.content.controls[1].opacity = 0
+        neo_ui.inner_content(nav_item).controls[1].opacity = 0
       except Exception:
         pass
     await step(0.18)
     for nav_name, nav_item in nav_items.items():
-      nav_item.content.controls[1].visible = False
+      neo_ui.inner_content(nav_item).controls[1].visible = False
       nav_item.tooltip = nav_name
     await step(0)
 
@@ -561,16 +653,36 @@ def main(page: ft.Page):
     apply_theme(
         "dark" if dark else "light",
         page,
-        [root] + list(views.values()),
+        [root, help_overlay] + list(views.values()),
     )
     set_title_bar_theme(dark)
+    settings["dark"] = dark
+    save_settings(settings)
     if LOGO_FILE_DARK and logo_file and isinstance(logo, ft.Image):
       logo.src = LOGO_FILE_DARK if dark else logo_file
       logo.update()
 
   theme_switch, set_theme_switch = build_theme_switch(on_theme_toggle)
+
+  # Help card (opened by the ? button, the ? key or F1).
+  help_overlay, show_help, hide_help, help_open = build_help_overlay()
+
+  async def on_help_click(e):
+    await show_help()
+
+  help_button = neo_icon_button(
+      getattr(ft.Icons, "QUESTION_MARK_ROUNDED", ft.Icons.HELP_OUTLINE),
+      "Help & shortcuts  (?)", on_click=on_help_click, size=36,
+  )
+  # Right side of the header: theme switch, then help (HEADER_BUTTON_GAP
+  # apart).
   header.content.controls.append(ft.Container(expand=True))
-  header.content.controls.append(theme_switch)
+  header.content.controls.append(ft.Row(
+      [theme_switch, help_button],
+      spacing=HEADER_BUTTON_GAP,
+      tight=True,
+      vertical_alignment=ft.CrossAxisAlignment.CENTER,
+  ))
 
   root = ft.Column(
       [
@@ -586,23 +698,44 @@ def main(page: ft.Page):
       spacing=20,
       horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
   )
+  page.overlay.append(help_overlay)
   page.add(root)
   current["shown"] = True
+
+  # Saved settings that need the window on screen.
+  if settings.get("dark"):
+    set_theme_switch(True)
+    on_theme_toggle(True)
+  for view_name in waiting_restore:
+    restore_page(view_name)
+  waiting_restore.clear()
+  page.update()
 
   # Keyboard shortcuts for the topic pages (ignored while typing in a box):
   #   Space        play / pause
   #   Right arrow  one step
   #   R            reset
+  #   ? or F1      help card      Esc  close it
   async def on_key(e):
+    key = getattr(e, "key", "") or ""
+    name = "space" if key == " " else key.replace(" ", "").lower()
+    if help_open():
+      if name in ("escape", "f1", "?") or (name == "/" and getattr(e, "shift", False)):
+        await hide_help()
+      return  # the app behind the help card ignores keys
+    if name == "f1":
+      await show_help()
+      return
     if neo_ui.is_typing():
       return
     if any(getattr(e, m, False) for m in ("ctrl", "alt", "meta")):
       return  # leave Ctrl+R, Alt+..., etc. alone
+    if name == "?" or (name == "/" and getattr(e, "shift", False)):
+      await show_help()
+      return
     h = handles_by_view.get(current["view"])
     if not h or "playback" not in h:
-      return  # Home page
-    key = getattr(e, "key", "") or ""
-    name = "space" if key == " " else key.replace(" ", "").lower()
+      return  # Home and About pages
     playback = h["playback"]
     if name == "space":
       running = h.get("is_running", lambda: False)()

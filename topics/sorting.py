@@ -304,6 +304,7 @@ def build(page):
   lang_row, _get_language = neo_chip_group(
       logic.LANGUAGE_NAMES, selected=st["lang"], on_change=on_language
   )
+  handles["lang_row"] = lang_row  # main.py remembers the language
   # The recessed code box. Its height comes from the row it sits in, so it
   # always matches the height of the bars canvas next to it.
   code_box = neo_inset(code_lines, padding=12, width=CODE_PANEL_WIDTH)

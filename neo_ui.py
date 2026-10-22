@@ -118,6 +118,41 @@ def add_press_effect(control, rest_shadow=None, hover_shadow=None):
   return state
 
 
+# ---------------------------------------------------------
+# Hand pointer over clickable things
+# ---------------------------------------------------------
+# Flet containers can't change the mouse pointer, but a GestureDetector can.
+# hand_cursor() puts one inside the container, covering all of it (padding
+# included), so the pointer becomes a hand while clicks still reach the
+# container as before.
+_inner_contents = {}
+
+
+def hand_cursor(c):
+  """Show the hand pointer while the mouse is over container `c`.
+  Call it after the container is built. Returns `c`."""
+  if id(c) in _inner_contents:
+    return c
+  original = c.content
+  # The padding and alignment move to an inner box, so the pointer area
+  # covers the padding too and the content stays where it was.
+  inner = ft.Container(content=original,
+                       padding=getattr(c, "padding", None),
+                       alignment=getattr(c, "alignment", None))
+  c.padding = None
+  c.alignment = None
+  c.content = ft.GestureDetector(
+      content=inner, mouse_cursor=ft.MouseCursor.CLICK
+  )
+  _inner_contents[id(c)] = original
+  return c
+
+
+def inner_content(c):
+  """The content a container was built with, even after hand_cursor()."""
+  return _inner_contents.get(id(c), c.content)
+
+
 def _is_hover(e):
   hovered = getattr(e, "hovered", None)
   if hovered is not None:
@@ -187,7 +222,7 @@ def neo_button(text, icon=None, on_click=None, accent=False, width=None,
     e.control.update()
 
   btn.on_hover = on_hover
-  return btn
+  return hand_cursor(btn)
 
 
 def neo_icon_button(icon, tooltip=None, on_click=None, accent=False, size=44):
@@ -217,7 +252,7 @@ def neo_icon_button(icon, tooltip=None, on_click=None, accent=False, size=44):
     e.control.update()
 
   btn.on_hover = on_hover
-  return btn
+  return hand_cursor(btn)
 
 
 # ---------------------------------------------------------
@@ -245,12 +280,12 @@ def neo_nav_item(title, icon, on_click):
   )
   make_raised(item, 5, 10)
   add_press_effect(item)
-  return item
+  return hand_cursor(item)
 
 
 def set_nav_active(item, active):
   """Active items look pressed in; inactive ones stick out."""
-  icon, text = item.content.controls
+  icon, text = inner_content(item).controls
   if active:
     make_inset(item)
     icon.color = PRESSED_TEXT
@@ -292,6 +327,7 @@ def neo_header(title, subtitle, logo, on_logo_click, logo_size=56):
     e.control.update()
 
   logo_btn.on_hover = on_hover
+  hand_cursor(logo_btn)
 
   header = ft.Container(
       content=ft.Row(
@@ -517,7 +553,7 @@ def neo_chip_group(options, selected=None, on_change=None):
 
   def refresh():
     for name, chip in chips.items():
-      label = chip.content
+      label = inner_content(chip)
       if name == state["value"]:
         make_inset(chip)
         label.color = PRESSED_TEXT
@@ -547,6 +583,7 @@ def neo_chip_group(options, selected=None, on_change=None):
         on_click=make_click(name),
     )
     add_press_effect(chip)
+    hand_cursor(chip)
     chips[name] = chip
 
   refresh()

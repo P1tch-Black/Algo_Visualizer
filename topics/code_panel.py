@@ -68,6 +68,7 @@ class CodePanel:
     self.max_width = max_width
     self.rows = []         # one Container per line
     self.code_texts = []   # the code part of each line (recolored on highlight)
+    self.marks = []        # the accent bar at the left of each line
     self.active = ()       # highlighted line numbers
     self.linked = []       # cells that keep the same width as the box
     self.lines = ft.Column([], spacing=0, scroll=ft.ScrollMode.AUTO,
@@ -92,9 +93,13 @@ class CodePanel:
           comment, size=12.5, no_wrap=True, italic=True,
           color=neo_ui.TEXT_MUTED, font_family=CODE_FONT,
       ))
+    # Thin bar at the left edge; colored only on the highlighted line(s).
+    mark = ft.VerticalDivider(width=3, thickness=3,
+                         color=ft.Colors.TRANSPARENT)
     row = ft.Container(
         content=ft.Row(
             [
+                mark,
                 ft.Text(
                     str(number), width=26, size=12,
                     color=neo_ui.TEXT_MUTED, font_family=CODE_FONT,
@@ -104,20 +109,21 @@ class CodePanel:
             ],
             spacing=10,
         ),
-        padding=ft.Padding.symmetric(horizontal=6, vertical=2),
+        padding=ft.Padding.only(left=0, right=6, top=2, bottom=2),
         border_radius=6,
         height=ROW_HEIGHT,
         alignment=ft.Alignment(-1, 0),
     )
-    return row, code_text
+    return row, code_text, mark
 
   def set_code(self, text, comment_mark=None):
     """Show a new listing (no line highlighted)."""
-    self.rows, self.code_texts = [], []
+    self.rows, self.code_texts, self.marks = [], [], []
     for number, line in enumerate(text.split("\n"), start=1):
-      row, code_text = self._make_row(number, line, comment_mark)
+      row, code_text, mark = self._make_row(number, line, comment_mark)
       self.rows.append(row)
       self.code_texts.append(code_text)
+      self.marks.append(mark)
     self.lines.controls = list(self.rows)
     self.active = ()
     self._scroll_to(1)
@@ -127,6 +133,9 @@ class CodePanel:
     self.rows[number - 1].bgcolor = _highlight_color() if on else None
     self.code_texts[number - 1].color = (
         neo_ui.PRESSED_TEXT if on else neo_ui.TEXT_PRIMARY
+    )
+    self.marks[number - 1].color = (
+        neo_ui.PRESSED_TEXT if on else ft.Colors.TRANSPARENT
     )
 
   def highlight(self, first, last=None):

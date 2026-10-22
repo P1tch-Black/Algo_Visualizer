@@ -195,9 +195,12 @@ def build(page):
     return logic.ALGORITHMS.get(st["algo"])
 
   def make_code_row(number, text):
+    # [accent bar | line number | code]; the bar shows on the current line.
     return ft.Container(
         content=ft.Row(
             [
+                ft.VerticalDivider(width=3, thickness=3,
+                                  color=ft.Colors.TRANSPARENT),
                 ft.Text(
                     str(number), width=26, size=12,
                     color=neo_ui.TEXT_MUTED, font_family=CODE_FONT,
@@ -210,7 +213,7 @@ def build(page):
             ],
             spacing=10,
         ),
-        padding=ft.Padding.symmetric(horizontal=6, vertical=2),
+        padding=ft.Padding.only(left=0, right=6, top=2, bottom=2),
         border_radius=6,
         height=CODE_ROW_HEIGHT,
         alignment=ft.Alignment(-1, 0),
@@ -235,9 +238,9 @@ def build(page):
   def style_line(number, active):
     row = code_rows[number - 1]
     row.bgcolor = _highlight_color() if active else None
-    row.content.controls[1].color = (
-        neo_ui.PRESSED_TEXT if active else neo_ui.TEXT_PRIMARY
-    )
+    bar, _number, code_text = row.content.controls
+    code_text.color = neo_ui.PRESSED_TEXT if active else neo_ui.TEXT_PRIMARY
+    bar.color = neo_ui.PRESSED_TEXT if active else ft.Colors.TRANSPARENT
 
   def lines_for(step):
     """The code line(s) to highlight for a step, as a tuple of numbers.

@@ -640,7 +640,7 @@ def main(page: ft.Page):
     logo = ft.Icon(ft.Icons.MENU_ROUNDED, color="#FAF7F2", size=26)
 
   header, logo_btn = neo_header(
-      "",
+      "AlgoLens",   # wordmark next to the logo
       "",
       logo,
       on_logo_click,

@@ -14,7 +14,8 @@ import asyncio
 import flet as ft
 
 import neo_ui
-from neo_ui import DIVIDER, TEXT_MUTED, TEXT_PRIMARY, neo_card, neo_icon_button
+from neo_ui import (DIVIDER, TEXT_MUTED, TEXT_PRIMARY, icon_well, neo_card,
+                    neo_icon_button)
 
 APP_NAME = "AlgoLens"
 APP_VERSION = "1.0"
@@ -108,11 +109,12 @@ def _team_card(title, icon, members):
           [
               ft.Row(
                   [
-                      ft.Icon(_icon(icon), size=22, color=CARD_ICON_COLOR),
+                      icon_well(_icon(icon), CARD_ICON_COLOR, size=40,
+                                icon_size=20),
                       ft.Text(title, size=16, weight=ft.FontWeight.BOLD,
                               color=TEXT_PRIMARY),
                   ],
-                  spacing=10,
+                  spacing=12,
               ),
               ft.Divider(height=8, color=DIVIDER),
           ]

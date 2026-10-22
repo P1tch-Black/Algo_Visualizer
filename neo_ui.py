@@ -169,6 +169,19 @@ def _is_hover(e):
 # ---------------------------------------------------------
 # Containers
 # ---------------------------------------------------------
+def icon_well(icon, color, size=52, icon_size=26):
+  """An icon sitting in a small pressed-in circle (a neomorphic detail)."""
+  well = ft.Container(
+      content=ft.Icon(icon, size=icon_size, color=color),
+      width=size,
+      height=size,
+      border_radius=size / 2,
+      alignment=ft.Alignment(0, 0),
+  )
+  make_inset(well)
+  return well
+
+
 def neo_card(content, padding=20, radius=20, **kwargs):
   card = ft.Container(
       content=content, padding=padding, border_radius=radius, **kwargs
@@ -306,8 +319,8 @@ def set_nav_active(item, active):
 # Header bar
 # ---------------------------------------------------------
 HEADER_COLOR = BASE  # the header sits on the page color
-HEADER_TEXT = "#FAF7F2"
-HEADER_SUBTEXT = "#E8C9C9"
+HEADER_TEXT = "#821515"      # the "AlgoLens" wordmark (dark mode recolors it)
+HEADER_SUBTEXT = TEXT_MUTED
 
 
 def neo_header(title, subtitle, logo, on_logo_click, logo_size=56):
@@ -343,12 +356,14 @@ def neo_header(title, subtitle, logo, on_logo_click, logo_size=56):
                   [
                       ft.Text(
                           title,
-                          size=20,
+                          size=22,
                           weight=ft.FontWeight.BOLD,
                           color=HEADER_TEXT,
                       ),
-                      ft.Text(subtitle, size=12, color=HEADER_SUBTEXT),
-                  ],
+                  ]
+                  # an empty subtitle would push the title off-center
+                  + ([ft.Text(subtitle, size=12, color=HEADER_SUBTEXT)]
+                     if subtitle else []),
                   spacing=0,
                   tight=True,
               ),

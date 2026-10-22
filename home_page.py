@@ -21,6 +21,7 @@ from about_page import SHADOW_ROOM, build_about_sections
 
 from neo_ui import (
     hand_cursor,
+    icon_well,
     TEXT_MUTED,
     TEXT_PRIMARY,
     DIVIDER,
@@ -91,7 +92,7 @@ def build_home(view_config, open_view):
     card = neo_card(
         ft.Column(
             [
-                ft.Icon(icon, size=30, color=CARD_ICON_COLOR),
+                icon_well(icon, CARD_ICON_COLOR),
                 ft.Text(
                     name,
                     size=17,

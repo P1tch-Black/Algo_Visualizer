@@ -421,7 +421,7 @@ def main(page: ft.Page):
       return
     page.run_task(transition, view_name, current["token"])
 
-  nav_col = ft.Column(spacing=12, tight=True)
+  nav_col = ft.Column(spacing=12, expand=True)  # fills the sidebar's height
   nav_entries = (
       [("Home", ft.Icons.HOME_ROUNDED)]
       + [(n, icon) for n, (icon, _) in VIEW_CONFIG.items()]
@@ -435,6 +435,9 @@ def main(page: ft.Page):
 
     item = neo_nav_item(name, icon, make_handler(name))
     nav_items[name] = item
+    if name == "About":
+      # A stretchy gap pushes About to the bottom of the sidebar.
+      nav_col.controls.append(ft.Container(expand=True))
     nav_col.controls.append(item)
 
   # The sidebar card starts "flat": invisible, shadowless and slightly small.

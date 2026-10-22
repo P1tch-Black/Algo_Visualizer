@@ -11,6 +11,8 @@ Layout (built on top of the standard build_view page):
 """
 
 import asyncio
+import math
+import time
 
 import flet as ft
 
@@ -47,6 +49,7 @@ CODE_FONT = "Consolas"
 CODE_ROW_HEIGHT = 22   # fixed height of each code line (used for scrolling)
 CODE_SCROLL_FROM = 16  # only scroll listings longer than this many lines
 DEFAULT_SIZE = 25
+MAX_STEPS_PER_FRAME = 8     # most sorting steps drawn as one frame at top speed
 # Above this many bars, a number laid out sideways is wider than its bar, so
 # the digits are stacked top to bottom instead (185 -> 1 / 8 / 5).
 STACK_FROM = 30
@@ -702,11 +705,24 @@ def build(page):
     st["running"] = True
     st["token"] += 1
     token = st["token"]
+    # At high speeds, drawing a frame can take longer than the pause between
+    # steps. Then several steps are done per frame, so the speed you pick is
+    # the speed you get (up to MAX_STEPS_PER_FRAME).
+    batch = 1
     while st["running"] and st["token"] == token:
-      if not advance():
-        break
+      started = time.perf_counter()
+      finished = False
+      for _ in range(batch):
+        if not advance():
+          finished = True
+          break
       page.update()
-      await asyncio.sleep(delay_seconds())
+      if finished:
+        break
+      delay = delay_seconds()
+      spent = time.perf_counter() - started
+      batch = max(1, min(MAX_STEPS_PER_FRAME, math.ceil(spent / delay)))
+      await asyncio.sleep(max(0.0, delay * batch - spent))
     page.update()
 
   def on_pause(e):

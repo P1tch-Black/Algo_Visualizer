@@ -11,7 +11,7 @@ import flet as ft
 from home_page import build_home
 from topics import TOPICS
 import neo_ui
-from theme import apply_theme, build_theme_switch
+from theme import apply_theme, build_theme_switch, match_theme
 from neo_ui import (
     BASE,
     DIVIDER,
@@ -275,8 +275,16 @@ def main(page: ft.Page):
 
   views = {}
   handles_by_view = {}
-  for topic in TOPICS:
-    views[topic.NAME], handles_by_view[topic.NAME] = topic.build(page)
+  topics_by_name = {topic.NAME: topic for topic in TOPICS}
+
+  def ensure_view(view_name):
+    """Topic pages are built the first time they are opened, so the app
+    starts faster. A page built in dark mode is recolored to match."""
+    if view_name in views:
+      return
+    topic = topics_by_name[view_name]
+    views[view_name], handles_by_view[view_name] = topic.build(page)
+    match_theme([views[view_name]])
 
   # Sidebar navigation
   nav_items = {}
@@ -318,6 +326,7 @@ def main(page: ft.Page):
   def set_view(view_name):
     if view_name == current["view"]:
       return
+    ensure_view(view_name)
     current["view"] = view_name
     current["token"] += 1
     neo_ui.stop_typing()  # the text box on the old page no longer has focus

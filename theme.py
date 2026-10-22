@@ -207,6 +207,20 @@ def apply_theme(mode, page, roots):
   page.update()
 
 
+def match_theme(roots):
+  """Recolor controls created after a theme switch (e.g. a page that is
+  built the first time it is opened) so they match the current theme.
+  Doesn't update the page; the caller does that."""
+  if _state["mode"] != "dark":
+    return  # everything is built with the light colors already
+  _recolor_tree(
+      roots,
+      _table(_COLOR_ROLES, LIGHT, DARK),
+      _table(_SURFACE_ROLES, LIGHT, DARK),
+      _table(_SHADOW_ROLES, LIGHT, DARK),
+  )
+
+
 # ---------------------------------------------------------
 # Sun / moon toggle switch
 # ---------------------------------------------------------

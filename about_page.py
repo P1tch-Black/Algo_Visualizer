@@ -3,6 +3,7 @@
 Usage (in main.py):
     from about_page import build_about, build_help_overlay
     views["About"] = build_about()
+    sections = build_about_sections()   # the same content, e.g. for Home
     overlay, show_help, hide_help, help_open = build_help_overlay()
 
 To change the team list, edit TEAM below (keep it in sync with README.md).
@@ -27,6 +28,7 @@ COURSE = "DSA Final Project"
 BUILT_WITH = "Python  ·  Flet"
 
 CARD_ICON_COLOR = "#821515"  # same as the Home cards (dark mode recolors it)
+SHADOW_ROOM = 22  # space around the cards so their shadows aren't cut off
 
 
 def _icon(name, fallback="CIRCLE"):
@@ -124,17 +126,10 @@ def _team_card(title, icon, members):
   )
 
 
-def build_about():
-  """The About page: what the app is, and who made it."""
-  header = ft.Column(
-      [
-          ft.Text(f"About {APP_NAME}", size=28, weight=ft.FontWeight.BOLD,
-                  color=TEXT_PRIMARY),
-          ft.Text(f"{APP_TAGLINE}  ·  version {APP_VERSION}", size=14,
-                  color=TEXT_MUTED),
-      ],
-      spacing=4,
-  )
+def build_about_sections():
+  """The About content (description card, "The Team" title, team cards) as
+  a list of controls. Used by the About page and the bottom of Home; each
+  call builds new controls, so both pages can show it."""
   info = neo_card(
       ft.Column(
           [
@@ -163,23 +158,55 @@ def build_about():
   # Two team cards per row, same width.
   cards = [_team_card(*group) for group in TEAM]
   rows = [
-      ft.Row(cards[i:i + 2], spacing=20,
+      ft.Row(cards[i:i + 2], spacing=24,
              vertical_alignment=ft.CrossAxisAlignment.START)
       for i in range(0, len(cards), 2)
   ]
-  return ft.Column(
+  return [
+      info,
+      ft.Text("The Team", size=18, weight=ft.FontWeight.BOLD,
+              color=TEXT_PRIMARY),
+      ft.Column(rows, spacing=24),
+  ]
+
+
+def build_about():
+  """The About page: what the app is, and who made it."""
+  header = ft.Column(
       [
-          header,
-          ft.Divider(height=10, color=DIVIDER),
-          info,
-          ft.Text("The Team", size=18, weight=ft.FontWeight.BOLD,
+          ft.Text(f"About {APP_NAME}", size=28, weight=ft.FontWeight.BOLD,
                   color=TEXT_PRIMARY),
-          ft.Column(rows, spacing=20),
+          ft.Text(f"{APP_TAGLINE}  ·  version {APP_VERSION}", size=14,
+                  color=TEXT_MUTED),
       ],
-      spacing=16,
+      spacing=4,
+  )
+  # The title stays put; only the part below it scrolls. Both get the same
+  # side padding (SHADOW_ROOM) so the cards' soft shadows fit inside the
+  # scroll area instead of being cut off at its edges.
+  fixed_top = ft.Container(
+      content=ft.Column(
+          [header, ft.Divider(height=10, color=DIVIDER)],
+          spacing=12,
+      ),
+      padding=ft.Padding.only(left=SHADOW_ROOM, right=SHADOW_ROOM),
+  )
+  scrolling_part = ft.Column(
+      [
+          ft.Container(
+              content=ft.Column(
+                  build_about_sections(),
+                  spacing=18,
+                  horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+              ),
+              padding=ft.Padding.only(left=SHADOW_ROOM, right=SHADOW_ROOM,
+                                      top=SHADOW_ROOM, bottom=SHADOW_ROOM + 8),
+          ),
+      ],
       expand=True,
       scroll=ft.ScrollMode.AUTO,
   )
+  return ft.Column([fixed_top, scrolling_part], spacing=0, expand=True)
 
 
 # ---------------------------------------------------------

@@ -1,0 +1,270 @@
+"""Light / dark themes for AlgoLens, plus the sun/moon toggle switch.
+
+How it works: every control in the app was built with the light colors, so
+switching themes walks through all of them and swaps each light color for
+its dark twin (and back). The neo_ui palette variables are swapped too, so
+anything styled later (hover, pressed-in items, selected chips) follows the
+current theme.
+
+To tweak a color, edit LIGHT or DARK below. Each role is used like this:
+    BASE            page and card background
+    SHADOW_DARK     the shadow on the bottom-right of raised items
+    SHADOW_LIGHT    the highlight on the top-left of raised items
+    TEXT_PRIMARY    main text            TEXT_MUTED   secondary text
+    DIVIDER         thin lines           PRESSED_TEXT text of selected items
+    NAV_ICON        sidebar icons        CARD_ICON    Home card icons
+    INSET_A/B       pressed-in fill (dark corner / light corner)
+    INSET_BORDER    pressed-in outline   PILL         toggle switch track
+    HIGHLIGHT       the active line in the live code panel (Sorting page)
+    ACCENT          play button, sliders and other highlighted controls
+"""
+
+import flet as ft
+
+import neo_ui
+
+LIGHT = dict(
+    BASE="#FAF7F2",
+    SHADOW_DARK="#D5CCBF",
+    SHADOW_LIGHT="#FFFFFF",
+    TEXT_PRIMARY="#3A3430",
+    TEXT_MUTED="#7A7068",
+    DIVIDER="#E6DFD4",
+    PRESSED_TEXT="#5C0C20",
+    NAV_ICON="#5A524C",
+    CARD_ICON="#821515",
+    INSET_A="#EBE4D8",
+    INSET_B="#FDFBF8",
+    INSET_BORDER="#E2DACD",
+    HIGHLIGHT="#EBD6CF",
+    ACCENT="#821515",
+    PILL="#C4BAAB",
+)
+
+DARK = dict(
+    BASE="#2A2724",
+    SHADOW_DARK="#1A1816",
+    SHADOW_LIGHT="#38342F",
+    TEXT_PRIMARY="#EDE6DC",
+    TEXT_MUTED="#A39A8F",
+    DIVIDER="#3D3935",
+    PRESSED_TEXT="#F0A8A8",
+    NAV_ICON="#CFC6BA",
+    CARD_ICON="#E07878",
+    INSET_A="#211F1C",
+    INSET_B="#2F2B28",
+    INSET_BORDER="#3A3631",
+    HIGHLIGHT="#4A3634",
+    ACCENT="#C04848",
+    PILL="#1D1B19",
+)
+
+# Which roles count as text-like colors, surfaces, and shadows.
+_COLOR_ROLES = (
+    "TEXT_PRIMARY", "TEXT_MUTED", "DIVIDER", "PRESSED_TEXT",
+    "NAV_ICON", "CARD_ICON",
+)
+_SURFACE_ROLES = (
+    "BASE", "INSET_A", "INSET_B", "INSET_BORDER", "HIGHLIGHT", "ACCENT",
+)
+_SHADOW_ROLES = ("BASE", "SHADOW_DARK", "SHADOW_LIGHT")
+
+_state = {"mode": "light"}
+
+# The accent (play button, sliders) lives here. Setting it on neo_ui at import
+# time means every control built afterwards uses it, with no neo_ui edit.
+neo_ui.ACCENT = LIGHT["ACCENT"]
+
+
+def current_mode():
+  return _state["mode"]
+
+
+def _table(roles, src, dst):
+  return {src[r].lower(): dst[r] for r in roles}
+
+
+def _swap(value, table):
+  if isinstance(value, str):
+    return table.get(value.lower(), value)
+  return value
+
+
+def _recolor_node(node, color_map, surface_map, shadow_map):
+  # Plain color properties
+  for attr in ("color", "inactive_color"):
+    old = getattr(node, attr, None)
+    new = _swap(old, color_map)
+    if new != old:
+      setattr(node, attr, new)
+
+  old = getattr(node, "bgcolor", None)
+  new = _swap(old, surface_map)
+  if new != old:
+    node.bgcolor = new
+
+  # Slider colors use the accent
+  for attr in ("active_color", "thumb_color"):
+    old = getattr(node, attr, None)
+    new = _swap(old, surface_map)
+    if new != old:
+      setattr(node, attr, new)
+
+  # Gradient (pressed-in fill)
+  grad = getattr(node, "gradient", None)
+  if grad is not None and getattr(grad, "colors", None):
+    swapped = [_swap(c, surface_map) for c in grad.colors]
+    if swapped != list(grad.colors):
+      node.gradient = ft.LinearGradient(
+          begin=grad.begin, end=grad.end, colors=swapped
+      )
+
+  # Border (pressed-in outline)
+  border = getattr(node, "border", None)
+  side = getattr(border, "top", None) if border is not None else None
+  if side is not None:
+    old = getattr(side, "color", None)
+    new = _swap(old, surface_map)
+    if new != old:
+      node.border = ft.Border.all(getattr(side, "width", 1), new)
+
+  # Shadows
+  shadows = getattr(node, "shadow", None)
+  if shadows:
+    items = shadows if isinstance(shadows, (list, tuple)) else [shadows]
+    rebuilt, changed = [], False
+    for s in items:
+      new = _swap(s.color, shadow_map)
+      if new != s.color:
+        changed = True
+      rebuilt.append(
+          ft.BoxShadow(
+              blur_radius=s.blur_radius,
+              spread_radius=s.spread_radius,
+              color=new,
+              offset=s.offset,
+          )
+      )
+    if changed:
+      node.shadow = rebuilt
+
+  # Placeholder text in input fields
+  hint = getattr(node, "hint_style", None)
+  if hint is not None and getattr(hint, "color", None) is not None:
+    new = _swap(hint.color, color_map)
+    if new != hint.color:
+      node.hint_style = ft.TextStyle(color=new, size=hint.size)
+
+
+def _recolor_tree(roots, color_map, surface_map, shadow_map):
+  seen = set()
+  stack = list(roots)
+  while stack:
+    node = stack.pop()
+    if node is None or isinstance(node, (str, int, float)):
+      continue
+    if id(node) in seen:
+      continue
+    seen.add(id(node))
+    try:
+      _recolor_node(node, color_map, surface_map, shadow_map)
+    except Exception:
+      pass  # never let one odd control break the whole switch
+    content = getattr(node, "content", None)
+    if content is not None:
+      stack.append(content)
+    children = getattr(node, "controls", None)
+    if children:
+      stack.extend(children)
+
+
+def apply_theme(mode, page, roots):
+  """Switch the whole app to "light" or "dark".
+  roots: every top-level control to recolor (including pages that aren't
+  currently shown, so they're already correct when you open them)."""
+  if mode == _state["mode"]:
+    return
+  src, dst = (LIGHT, DARK) if mode == "dark" else (DARK, LIGHT)
+
+  color_map = _table(_COLOR_ROLES, src, dst)
+  surface_map = _table(_SURFACE_ROLES, src, dst)
+  shadow_map = _table(_SHADOW_ROLES, src, dst)
+
+  # 1) neo_ui palette: used by anything styled after the switch.
+  for role in (
+      "BASE", "SHADOW_DARK", "SHADOW_LIGHT", "TEXT_PRIMARY", "TEXT_MUTED",
+      "DIVIDER", "PRESSED_TEXT", "NAV_ICON", "INSET_BORDER", "HIGHLIGHT",
+      "ACCENT",
+  ):
+    setattr(neo_ui, role, dst[role])
+  neo_ui.INSET_GRADIENT = [dst["INSET_A"], dst["INSET_B"]]
+
+  # 2) Everything that already exists.
+  _recolor_tree(roots, color_map, surface_map, shadow_map)
+
+  page.bgcolor = dst["BASE"]
+  _state["mode"] = mode
+  page.update()
+
+
+# ---------------------------------------------------------
+# Sun / moon toggle switch
+# ---------------------------------------------------------
+def build_theme_switch(on_toggle, dark=False):
+  """A pill switch: white knob slides left/right, with a sun on the right
+  in light mode and a moon on the left in dark mode.
+  on_toggle(is_dark) is called when it is clicked.
+  Returns (control, set_dark)."""
+  width, height, pad, knob_size = 64, 32, 4, 24
+  slide = ft.Animation(250, ft.AnimationCurve.EASE_IN_OUT)
+
+  icon_layer = ft.Container(
+      width=width,
+      height=height,
+      padding=ft.Padding.symmetric(horizontal=8),
+  )
+  knob_layer = ft.Container(
+      width=width,
+      height=height,
+      padding=pad,
+      animate=slide,
+      content=ft.Container(
+          width=knob_size,
+          height=knob_size,
+          border_radius=knob_size / 2,
+          bgcolor="#FFFFFF",
+      ),
+  )
+  pill = ft.Container(
+      width=width,
+      height=height,
+      border_radius=height / 2,
+      animate=slide,
+      tooltip="Light / dark mode",
+      content=ft.Stack([icon_layer, knob_layer], width=width, height=height),
+  )
+
+  def paint(is_dark):
+    knob_layer.alignment = ft.Alignment(1 if is_dark else -1, 0)
+    icon_layer.alignment = ft.Alignment(-1 if is_dark else 1, 0)
+    icon_layer.content = ft.Icon(
+        ft.Icons.DARK_MODE_ROUNDED if is_dark else ft.Icons.LIGHT_MODE_ROUNDED,
+        size=16,
+        color="#FFFFFF",
+    )
+    pill.bgcolor = DARK["PILL"] if is_dark else LIGHT["PILL"]
+
+  is_dark_now = {"v": dark}
+  paint(dark)
+
+  def set_dark(value):
+    is_dark_now["v"] = value
+    paint(value)
+    pill.update()
+
+  def on_click(e):
+    set_dark(not is_dark_now["v"])
+    on_toggle(is_dark_now["v"])
+
+  pill.on_click = on_click
+  return pill, set_dark

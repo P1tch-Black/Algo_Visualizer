@@ -242,11 +242,9 @@ def build(page):
     table_row.controls = cards
 
     if f:
+      # (the settled / checks / updates counts are in the strip below)
       queue = ", ".join(f"{n}({d})" for n, d in f.extra.get("queue", []))
-      c = f.counters
-      info_text.value = (f"queue: [{queue}]    settled {c.get('settled', 0)}"
-                         f"   checks {c.get('checks', 0)}"
-                         f"   updates {c.get('updates', 0)}")
+      info_text.value = f"queue: [{queue}]"
     else:
       to = st["target"] or "every node"
       info_text.value = f"From {st['source']} to {to}. Press Play to start."
@@ -261,6 +259,7 @@ def build(page):
     st["steps"] = None
     st["index"] = -1
     show_line(None)
+    show_counts()
 
   def delay_seconds():
     speed = handles["speed_slider"].value or 5
@@ -273,6 +272,16 @@ def build(page):
       clear_run()
       st["steps"] = logic.dijkstra(st["graph"], st["source"], st["target"])
 
+  # ------------------------------------------------------ learning extras
+  def show_counts():
+    if "set_counts" in handles:
+      handles["set_counts"](logic.counts_for(frame()))
+
+  def show_complexity():
+    if "set_complexity" in handles:
+      handles["set_complexity"](logic.complexity_rows(),
+                                note=logic.COMPLEXITY_NOTE)
+
   def advance():
     steps = st["steps"]
     if not steps or st["index"] >= len(steps) - 1:
@@ -283,7 +292,26 @@ def build(page):
     show_line(f.pseudocode_line)
     say(f.description)
     paint()
+    show_counts()
     return True
+
+  def on_back(e):
+    """Go back one frame. Every frame of the run is worked out before it
+    plays, so going back just shows the one before."""
+    stop()
+    if not st["steps"] or st["index"] < 0:
+      say("Already at the start. Press Play or Step to begin.")
+    else:
+      st["index"] -= 1
+      f = frame()
+      show_line(f.pseudocode_line if f else None)
+      if f:
+        say(f.description)
+      else:
+        ready_message()
+      paint()
+      show_counts()
+    page.update()
 
   async def on_play(e):
     if st["running"]:
@@ -459,9 +487,12 @@ def build(page):
   playback["pause"].on_click = on_pause
   playback["step"].on_click = on_step
   playback["reset"].on_click = on_reset
+  neo_ui.enable_step_back(handles, on_back)   # the ◀ button and the ← key
 
   build_endpoint_chips()
   render_code()
   paint()
+  show_counts()
+  show_complexity()
   ready_message()
   return view, handles

@@ -249,6 +249,7 @@ def build(page):
     st["highlights"] = {}
     st["visit_numbers"] = {}
     show_line(None)
+    show_counts()
 
   def delay_seconds():
     speed = handles["speed_slider"].value or 5
@@ -262,6 +263,34 @@ def build(page):
       st["new_value"] = None
       st["steps"] = logic.traverse(st["tree"].root, ORDERS[st["order"]])
 
+  # ------------------------------------------------------ learning extras
+  def show_counts(frame=None):
+    if "set_counts" in handles:
+      handles["set_counts"](logic.counts_for(frame))
+
+  def show_complexity():
+    if "set_complexity" in handles:
+      handles["set_complexity"](logic.complexity_rows(),
+                                note=logic.complexity_note(ORDERS[st["order"]]))
+
+  def show_frame():
+    """Draw the frame at st["index"] (or the untouched tree before it)."""
+    steps = st["steps"]
+    if not steps or st["index"] < 0:
+      st["highlights"] = {}
+      st["visit_numbers"] = {}
+      show_line(None)
+      paint()
+      show_counts()
+      return
+    frame = steps[st["index"]]
+    st["highlights"] = dict(frame.highlights)
+    st["visit_numbers"] = dict(frame.extra.get("order", {}))
+    show_line(frame.pseudocode_line)
+    say(frame.description)
+    paint()
+    show_counts(frame)
+
   def advance():
     """Show the next frame. False when the traversal is finished."""
     steps = st["steps"]
@@ -269,13 +298,21 @@ def build(page):
       st["running"] = False
       return False
     st["index"] += 1
-    frame = steps[st["index"]]
-    st["highlights"] = dict(frame.highlights)
-    st["visit_numbers"] = dict(frame.extra.get("order", {}))
-    show_line(frame.pseudocode_line)
-    say(frame.description)
-    paint()
+    show_frame()
     return True
+
+  def on_back(e):
+    """Go back one frame. Every frame of the traversal is worked out before
+    it plays, so going back just shows the one before."""
+    stop()
+    if not st["steps"] or st["index"] < 0:
+      say("Already at the start. Press Play or Step to begin.")
+    else:
+      st["index"] -= 1
+      show_frame()
+      if st["index"] < 0:
+        say(f"Back at the start of the {st['order'].lower()} traversal.")
+    page.update()
 
   async def on_play(e):
     if st["running"]:
@@ -378,6 +415,7 @@ def build(page):
     st["order"] = name
     handles["set_title"](f"{name} Traversal")
     render_code()
+    show_complexity()
     say(f"Ready. Press Play to run the {name.lower()} traversal.")
     paint()
     page.update()
@@ -442,8 +480,11 @@ def build(page):
   playback["pause"].on_click = on_pause
   playback["step"].on_click = on_step
   playback["reset"].on_click = on_reset
+  neo_ui.enable_step_back(handles, on_back)   # the ◀ button and the ← key
 
   render_code()
   paint()
+  show_counts()
+  show_complexity()
   say("Press Play to run the pre-order traversal. Pick another order above.")
   return view, handles

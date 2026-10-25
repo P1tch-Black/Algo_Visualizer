@@ -125,6 +125,7 @@ def traverse(root, order):
     steps = []
     output = []
     numbers = {}
+    stats = {"calls": 0, "returns": 0}   # for the counters strip
 
     def snapshot(description, line, event, current=None):
         highlights = {value: "visited" for value in output}
@@ -137,7 +138,7 @@ def traverse(root, order):
                 description=description,
                 pseudocode_line=line,
                 highlights=highlights,
-                counters={"visited": len(output)},
+                counters={"visited": len(output), **stats},
                 extra={
                     "event": event,
                     "output": list(output),
@@ -151,6 +152,7 @@ def traverse(root, order):
             return
 
         value = node.value
+        stats["calls"] += 1
         snapshot(f"Arrive at node {value}", 0, "enter", value)
 
         for part, line in PARTS[order]:
@@ -163,6 +165,7 @@ def traverse(root, order):
             else:
                 walk(node.right)
 
+        stats["returns"] += 1
         snapshot(f"Return from node {value}", 1, "return")
 
     if root is None:
@@ -319,3 +322,39 @@ def load(algo, lang):
             mapping.setdefault(int(m.group(1)), []).append(n)
         lines.append(TAG.sub("", raw))
     return lines, mapping
+
+
+# =====================================================================
+#  Learning extras (the strip under the drawing)
+# =====================================================================
+# Each frame's counters (see traverse) shown under the tree, in this order.
+COUNTER_LABELS = [("calls", "Calls"), ("visited", "Visited"),
+                  ("returns", "Returns")]
+
+ORDER_NOTES = {
+    "preorder": "Pre-order visits a node before its children (root first), "
+                "which is how you would copy a tree.",
+    "inorder": "In-order visits left, node, right. On a binary search tree "
+               "that lists the values in sorted order.",
+    "postorder": "Post-order visits both children before the node (root "
+                 "last), which is how you would delete a tree safely.",
+}
+COMPLEXITY_NOTE = ("Every traversal visits each of the n nodes once: O(n) time. "
+                   "The space is the recursion stack, O(h) for a tree of height h: "
+                   "about log2 n when the tree is balanced, but up to n when every "
+                   "value goes the same way (e.g. inserting numbers in sorted "
+                   "order). Inserting into the BST also walks one path: O(h).")
+
+
+def counts_for(step):
+    """{label: number} for the strip; `step` None gives zeros."""
+    counters = step.counters if step is not None else {}
+    return {label: counters.get(key, 0) for key, label in COUNTER_LABELS}
+
+
+def complexity_rows():
+    return [("Traversal", "O(n)"), ("Space", "O(h)"), ("BST insert", "O(h)")]
+
+
+def complexity_note(order):
+    return ORDER_NOTES[order] + " " + COMPLEXITY_NOTE

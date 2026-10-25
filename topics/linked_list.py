@@ -109,7 +109,11 @@ def build(page):
       count=logic.DEFAULT_NODES, by="By data",
       gen=None, running=False, token=0,
       method="", ranges={}, marks={}, shape=None, boxes=[], scale=1.0,
+      # Step back: the list as it was made (base), every operation since
+      # then as [kind, args, steps shown], and the total steps shown.
+      base=[], ops=[], taken=0, counts=logic.empty_counts(),
   )
+  st["base"] = st["lst"].to_list()
   handles = {}
 
   # ------------------------------------------------------------ status text
@@ -331,6 +335,44 @@ def build(page):
     speed = handles["speed_slider"].value or 5
     return 1.6 / speed
 
+  # ------------------------------------------------------ learning extras
+  def show_counts():
+    if "set_counts" in handles:
+      handles["set_counts"](st["counts"])
+
+  def show_complexity(method=None):
+    if "set_complexity" in handles:
+      handles["set_complexity"](logic.complexity_rows(),
+                                note=logic.why(method, st["mode"]),
+                                active=logic.OPERATION.get(method))
+
+  STEPS = {
+      "insert": logic.insert_steps,
+      "delete_at": logic.delete_at_steps,
+      "delete_value": logic.delete_value_steps,
+      "search_value": logic.search_value_steps,
+      "get_at": logic.get_at_steps,
+  }
+
+  def make_steps(kind, args, lst):
+    """The step generator for one operation on `lst`."""
+    return STEPS[kind](lst, st["mode"], *args)
+
+  def reset_history():
+    """Start a fresh history from the list as it is now (new list, new type)."""
+    st.update(base=st["lst"].to_list(), ops=[], taken=0,
+              counts=logic.empty_counts())
+    show_counts()
+    show_complexity()
+
+  def show_state(state):
+    st["marks"] = dict(state["marks"])
+    show_method(state["method"])
+    say(state["message"], neo_ui.message_kind(state["message"]))
+    paint()
+    show_counts()
+    show_complexity(state["method"])
+
   def advance():
     """Show the next step of the current operation. False when it's done."""
     if st["gen"] is None:
@@ -341,11 +383,51 @@ def build(page):
       st["gen"] = None
       st["running"] = False
       return False
-    st["marks"] = dict(state["marks"])
-    show_method(state["method"])
-    say(state["message"], neo_ui.message_kind(state["message"]))
-    paint()
+    if st["ops"]:
+      st["ops"][-1][2] += 1
+    st["taken"] += 1
+    logic.count_step(st["counts"], state)
+    show_state(state)
     return True
+
+  def step_back():
+    """Go back one step, even into an earlier operation. Generators can't
+    run backwards, so the list is rebuilt as it was made and every
+    operation is replayed up to the step before; later operations are
+    dropped (like undo)."""
+    target = st["taken"] - 1
+    if target < 0:
+      say("Already at the start. Pick an operation: Insert, Delete or Search.")
+      return
+    lst = logic.build_list(st["mode"], st["base"])
+    counts = logic.empty_counts()
+    kept, gen, last, left = [], None, None, target
+    for kind, args, shown in st["ops"]:
+      if left == 0:
+        break
+      gen = make_steps(kind, args, lst)
+      take = min(shown, left)
+      for _ in range(take):
+        last = next(gen)
+        logic.count_step(counts, last)
+      left -= take
+      kept.append([kind, args, take])
+    st.update(lst=lst, counts=counts, ops=kept, taken=target,
+              gen=gen if kept else None)
+    if last:
+      show_state(last)
+    else:
+      st["marks"] = {}
+      show_method("")
+      say("Back to the start: the list is as it was before the first operation.")
+      paint()
+      show_counts()
+      show_complexity()
+
+  def on_back(e):
+    stop()
+    step_back()
+    page.update()
 
   async def run():
     st["running"] = True
@@ -358,10 +440,11 @@ def build(page):
       await asyncio.sleep(delay_seconds())
     page.update()
 
-  async def start(steps):
+  async def start(kind, *args):
     cancel()
     st["marks"] = {}
-    st["gen"] = steps
+    st["ops"].append([kind, args, 0])
+    st["gen"] = make_steps(kind, args, st["lst"])
     await run()
 
   def busy():
@@ -416,7 +499,7 @@ def build(page):
     value = read_data("insert")
     if value is None:
       return
-    await start(logic.insert_steps(lst, st["mode"], pos, value))
+    await start("insert", pos, value)
 
   async def on_delete(e):
     if busy():
@@ -428,11 +511,11 @@ def build(page):
     if st["by"] == "By position":
       pos = read_position(0, lst.size - 1)
       if pos is not None:
-        await start(logic.delete_at_steps(lst, st["mode"], pos))
+        await start("delete_at", pos)
     else:
       value = read_data("delete")
       if value is not None:
-        await start(logic.delete_value_steps(lst, st["mode"], value))
+        await start("delete_value", value)
 
   async def on_search(e):
     if busy():
@@ -444,16 +527,17 @@ def build(page):
     if st["by"] == "By position":
       pos = read_position(0, lst.size - 1)
       if pos is not None:
-        await start(logic.get_at_steps(lst, st["mode"], pos))
+        await start("get_at", pos)
     else:
       value = read_data("search for")
       if value is not None:
-        await start(logic.search_value_steps(lst, st["mode"], value))
+        await start("search_value", value)
 
   def new_random_list():
     cancel()
     st["lst"] = logic.build_list(st["mode"], logic.random_values(st["count"]))
     st["marks"] = {}
+    reset_history()
     show_method("")
     say(f"Made a {st['type'].lower()} linked list with {st['lst'].size} "
         f"node(s).")
@@ -511,6 +595,7 @@ def build(page):
     st["lst"] = logic.build_list(st["mode"], values)
     st["marks"] = {}
     st["method"] = ""
+    reset_history()   # a new list type starts a new history
     render_code()
     say(f"Switched to a {name.lower()} linked list (same {len(values)} "
         f"value(s), now linked as {name.lower()}).")
@@ -605,8 +690,11 @@ def build(page):
   playback["pause"].on_click = on_pause
   playback["step"].on_click = on_step
   playback["reset"].on_click = on_reset
+  neo_ui.enable_step_back(handles, on_back)   # the ◀ button and the ← key
 
   render_code()
   paint()
+  show_counts()
+  show_complexity()
   say("Pick an operation: Insert, Delete or Search.")
   return view, handles

@@ -15,7 +15,8 @@ Steps (numbered after the Python version's lines):
 Each operation is a generator that yields (step, state) and returns the
 final message for the status line. state is:
     {"flash": (index, "push" | "pop" | "peek") or None,
-     "message": text for the status line}
+     "message": text for the status line,
+     "count": the counter this step adds one to (optional; see COUNTERS)}
 """
 
 import random
@@ -206,10 +207,11 @@ def push_steps(items, value):
   yield 7, {"flash": None,
             "message": f"Is the stack full? It holds {len(items)} of {CAPACITY}."}
   if len(items) >= CAPACITY:
-    yield 8, {"flash": None, "message": "Stack Overflow! The stack is full."}
+    yield 8, {"flash": None, "count": "Overflows",
+              "message": "Stack Overflow! The stack is full."}
     return "Stack Overflow! The stack is full, so nothing was pushed."
   items.append(value)
-  yield 9, {"flash": (len(items) - 1, "push"),
+  yield 9, {"flash": (len(items) - 1, "push"), "count": "Pushes",
             "message": f"Not full, so {value} goes on top."}
   return f"Pushed {value}. Size = {len(items)}"
 
@@ -227,10 +229,11 @@ def pop_steps(items):
   """Remove and return the top item."""
   yield from _check_empty(items, 11, "pop()")
   if not items:
-    yield 13, {"flash": None, "message": "Stack Underflow! The stack is empty."}
+    yield 13, {"flash": None, "count": "Underflows",
+               "message": "Stack Underflow! The stack is empty."}
     return "Stack Underflow! The stack is empty, so nothing was popped."
   top = len(items) - 1
-  yield 14, {"flash": (top, "pop"),
+  yield 14, {"flash": (top, "pop"), "count": "Pops",
              "message": f"Remove the top item ({items[top]})."}
   value = items.pop()
   return f"Popped {value}. Size = {len(items)}"
@@ -240,9 +243,45 @@ def peek_steps(items):
   """Look at the top item without removing it."""
   yield from _check_empty(items, 16, "peek()")
   if not items:
-    yield 18, {"flash": None, "message": "Stack is empty. Nothing to peek."}
+    yield 18, {"flash": None, "count": "Underflows",
+               "message": "Stack is empty. Nothing to peek."}
     return "Stack is empty. Nothing to peek."
   top = len(items) - 1
-  yield 19, {"flash": (top, "peek"),
+  yield 19, {"flash": (top, "peek"), "count": "Peeks",
              "message": f"The top item is {items[top]}."}
   return f"Top element is {items[top]} (the stack is unchanged)."
+
+
+# ---------------------------------------------------------------------
+#  Learning extras (the strip under the drawing)
+# ---------------------------------------------------------------------
+# A step whose state has "count": name adds one to that counter. Going
+# back a step replays the operations, so the counts always match.
+COUNTERS = ["Pushes", "Pops", "Peeks", "Overflows", "Underflows"]
+
+COMPLEXITY = {
+    "push": ("O(1)", "Push appends at the end of the list (the top), and the "
+                     "capacity check is one comparison: O(1)."),
+    "pop": ("O(1)", "Pop removes the last item: O(1). Nothing else moves, "
+                    "unlike a list-based queue's dequeue, which shifts every item."),
+    "peek": ("O(1)", "Peek just reads items[-1]: O(1)."),
+}
+SPACE = "O(n)"
+OVERVIEW = ("Every stack operation works only at the top, so push, pop and peek "
+            "are all O(1). Space is O(n) for n items (here at most 8).")
+
+
+def empty_counts():
+  return {name: 0 for name in COUNTERS}
+
+
+def count_step(counts, state):
+  """Add one to the counter this step names, if any."""
+  name = (state or {}).get("count")
+  if name in counts:
+    counts[name] += 1
+
+
+def complexity_rows():
+  return [("Push", COMPLEXITY["push"][0]), ("Pop", COMPLEXITY["pop"][0]),
+          ("Peek", COMPLEXITY["peek"][0]), ("Space", SPACE)]

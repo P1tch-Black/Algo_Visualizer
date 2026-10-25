@@ -71,7 +71,10 @@ WALL = _z(3)
 
 def build(page):
   st = dict(items=[], lang="Python", gen=None, running=False, token=0,
-            step=None, flash=None)
+            step=None, flash=None,
+            # Step back: every operation since the stack was emptied, as
+            # [kind, args, steps shown], plus the total steps shown.
+            kind=None, ops=[], taken=0, counts=logic.empty_counts())
   handles = {}
 
   # ------------------------------------------------------------ status text
@@ -198,20 +201,98 @@ def build(page):
     speed = handles["speed_slider"].value or 5
     return 3.0 / speed
 
+  # ------------------------------------------------------ learning extras
+  def show_counts():
+    if "set_counts" in handles:
+      handles["set_counts"](st["counts"])
+
+  def show_complexity(kind=None):
+    if "set_complexity" in handles:
+      active = kind.capitalize() if kind in logic.COMPLEXITY else None
+      note = logic.COMPLEXITY[kind][1] if active else logic.OVERVIEW
+      handles["set_complexity"](logic.complexity_rows(), note=note,
+                                active=active)
+
+  def make_steps(kind, args, items):
+    """One operation's steps, then its final message, as
+    ("step", step, state) ... ("end", message, None). The final message
+    counts as a step too, so going back can land on it."""
+    raw = {"push": logic.push_steps, "pop": logic.pop_steps,
+           "peek": logic.peek_steps}[kind](items, *args)
+    try:
+      while True:
+        step, state = next(raw)
+        yield "step", step, state
+    except StopIteration as done:
+      yield "end", done.value, None
+
+  def show_state(item):
+    what, a, state = item
+    if what == "end":
+      finish(a)           # the operation's final message
+    else:
+      st["flash"] = state["flash"]
+      show_step(a)
+      say(state["message"], neo_ui.message_kind(state["message"]))
+      paint()
+    show_counts()
+    show_complexity(st["kind"])
+
   def advance():
     """Show the next step. False when the operation is done."""
     if st["gen"] is None:
       return False
     try:
-      step, state = next(st["gen"])
-    except StopIteration as done:
-      finish(done.value)
+      item = next(st["gen"])
+    except StopIteration:
+      st["gen"] = None
+      st["running"] = False
       return False
-    st["flash"] = state["flash"]
-    show_step(step)
-    say(state["message"], neo_ui.message_kind(state["message"]))
-    paint()
+    if st["ops"]:
+      st["ops"][-1][2] += 1
+    st["taken"] += 1
+    logic.count_step(st["counts"], item[2])
+    show_state(item)
     return True
+
+  def step_back():
+    """Go back one step, even into an earlier operation. Generators can't
+    run backwards, so an empty stack replays every operation up to the
+    step before; later operations are dropped (like undo)."""
+    target = st["taken"] - 1
+    if target < 0:
+      say("Already at the start. Type a value and press Push.")
+      return
+    items = []
+    counts = logic.empty_counts()
+    kept, gen, last, left = [], None, None, target
+    for kind, args, shown in st["ops"]:
+      if left == 0:
+        break
+      gen = make_steps(kind, args, items)
+      take = min(shown, left)
+      for _ in range(take):
+        last = next(gen)
+        logic.count_step(counts, last[2])
+      left -= take
+      kept.append([kind, args, take])
+    st.update(items=items, counts=counts, ops=kept, taken=target,
+              gen=gen if kept else None, running=False,
+              kind=kept[-1][0] if kept else None)
+    if last:
+      show_state(last)
+    else:
+      st["flash"] = None
+      show_step(None)
+      say("Back to the start: the stack is empty again.")
+      paint()
+      show_counts()
+      show_complexity()
+
+  def on_back(e):
+    stop()
+    step_back()
+    page.update()
 
   async def run():
     st["running"] = True
@@ -224,9 +305,11 @@ def build(page):
       await asyncio.sleep(delay_seconds())
     page.update()
 
-  async def start(steps):
+  async def start(kind, *args):
     stop()
-    st["gen"] = steps
+    st["kind"] = kind
+    st["ops"].append([kind, args, 0])
+    st["gen"] = make_steps(kind, args, st["items"])
     st["flash"] = None
     await run()
 
@@ -243,22 +326,25 @@ def build(page):
     field = handles["value_field"]
     value = (field.value or "").strip() or logic.random_value()
     field.value = ""
-    await start(logic.push_steps(st["items"], value))
+    await start("push", value)
 
   async def on_pop(e):
     if not busy():
-      await start(logic.pop_steps(st["items"]))
+      await start("pop")
 
   async def on_peek(e):
     if not busy():
-      await start(logic.peek_steps(st["items"]))
+      await start("peek")
 
   def on_clear(e):
     if busy():
       return
     st["gen"] = None
     st["items"].clear()
+    st.update(kind=None, ops=[], taken=0, counts=logic.empty_counts())
     finish("Stack cleared.")
+    show_counts()
+    show_complexity()
     page.update()
 
   # ---------------------------------------------------------------- playback
@@ -346,8 +432,11 @@ def build(page):
   playback["pause"].on_click = on_pause
   playback["step"].on_click = on_step
   playback["reset"].on_click = on_reset
+  neo_ui.enable_step_back(handles, on_back)   # the ◀ button and the ← key
 
   render_code()
   paint()
+  show_counts()
+  show_complexity()
   say("Ready. Type a value and press Push (blank pushes a random one).")
   return view, handles

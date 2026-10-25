@@ -13,7 +13,8 @@ What this file adds for the Flet page:
   * operation step generators (insert / delete / search). Each yields a dict:
         {"method": name highlighted in the code panel,
          "marks":  {node index: "visited" | "current" | "found" | "new" | "delete"},
-         "message": text for the status line}
+         "message": text for the status line,
+         "count":  the counter this step adds one to (optional; see COUNTERS)}
     The list itself is only changed at the right step, so stopping an
     operation half way leaves the list as it was.
 """
@@ -1163,7 +1164,7 @@ def _walk(lst, method, path, purpose):
     for k, idx in enumerate(path):
         marks = {i: "visited" for i in path[:k]}
         marks[idx] = "current"
-        yield {"method": method, "marks": marks,
+        yield {"method": method, "marks": marks, "count": "Nodes visited",
                "message": f"{purpose}  Now at position {idx} (value {values[idx]})."}
 
 
@@ -1207,7 +1208,7 @@ def insert_steps(lst, mode, pos, value):
     yield {"method": "insert", "marks": {}, "message": intro}
     yield from _walk(lst, "insert", path, "Walking...")
     lst.insert(pos, value)
-    yield {"method": "insert", "marks": {pos: "new"},
+    yield {"method": "insert", "marks": {pos: "new"}, "count": "Inserts",
            "message": f"Inserted {value} at position {pos}. List size is now {lst.size}."}
 
 
@@ -1235,7 +1236,7 @@ def delete_at_steps(lst, mode, pos):
     yield {"method": "delete_at", "marks": {pos: "delete"},
            "message": f"Unlinking the node at position {pos} (value {value})."}
     lst.delete_at(pos)
-    yield {"method": "delete_at", "marks": {},
+    yield {"method": "delete_at", "marks": {}, "count": "Deletes",
            "message": f"Deleted the node at position {pos}. List size is now {lst.size}."}
 
 
@@ -1247,7 +1248,7 @@ def delete_value_steps(lst, mode, value):
     if idx == -1:
         yield from _walk(lst, "delete_value", list(range(lst.size)),
                          f"Looking for {value}.")
-        yield {"method": "delete_value", "marks": {},
+        yield {"method": "delete_value", "marks": {}, "count": "Not found",
                "message": _not_found(lst, mode, value)}
         return
     yield from _walk(lst, "delete_value", list(range(idx + 1)),
@@ -1255,7 +1256,7 @@ def delete_value_steps(lst, mode, value):
     yield {"method": "delete_value", "marks": {idx: "delete"},
            "message": f"Found {value} at position {idx}. Unlinking it."}
     lst.delete_value(value)
-    yield {"method": "delete_value", "marks": {},
+    yield {"method": "delete_value", "marks": {}, "count": "Deletes",
            "message": f"Deleted {value} (it was at position {idx}). List size is now {lst.size}."}
 
 
@@ -1267,12 +1268,12 @@ def search_value_steps(lst, mode, value):
     if idx == -1:
         yield from _walk(lst, "search_value", list(range(lst.size)),
                          f"Looking for {value}.")
-        yield {"method": "search_value", "marks": {},
+        yield {"method": "search_value", "marks": {}, "count": "Not found",
                "message": _not_found(lst, mode, value)}
         return
     yield from _walk(lst, "search_value", list(range(idx + 1)),
                      f"Looking for {value}.")
-    yield {"method": "search_value", "marks": {idx: "found"},
+    yield {"method": "search_value", "marks": {idx: "found"}, "count": "Found",
            "message": f"Found {value} at position {idx}."}
 
 
@@ -1287,7 +1288,7 @@ def get_at_steps(lst, mode, pos):
         intro = f"Walking to position {pos}."
     yield {"method": "get_at", "marks": {}, "message": intro}
     yield from _walk(lst, "get_at", path, f"Looking for position {pos}.")
-    yield {"method": "get_at", "marks": {pos: "found"},
+    yield {"method": "get_at", "marks": {pos: "found"}, "count": "Found",
            "message": f"Position {pos} holds the value {lst.get_at(pos)}."}
 
 
@@ -1301,3 +1302,65 @@ def describe(lst, mode):
         return "None <-> " + (" <-> ".join(map(str, nodes)) + " <-> None"
                               if nodes else "None")
     return "head -> " + (body + f" -> (back to {nodes[0]})" if nodes else "None")
+
+
+# ---------------------------------------------------------------------
+#  Learning extras (the strip under the drawing)
+# ---------------------------------------------------------------------
+# A step with "count": name adds one to that counter. Going back a step
+# replays the operations, so the counts always match what is on screen.
+COUNTERS = ["Nodes visited", "Inserts", "Deletes", "Found", "Not found"]
+
+# Method -> the label shown in the complexity strip.
+OPERATION = {"insert": "Insert", "delete_at": "Delete", "delete_value": "Delete",
+             "search_value": "Search", "get_at": "Access"}
+
+# (method, mode) -> why. A mode of None means "every list type".
+WHY = {
+    ("insert", "single"): "Insert walks to the node before the position: O(n). "
+                          "At the head it is O(1), because no walking is needed.",
+    ("insert", "double"): "O(n) in the middle, but O(1) at the head or the tail: "
+                          "the list keeps a tail pointer.",
+    ("insert", "circular"): "O(n): even inserting at the head walks all the way "
+                            "to the tail, so the tail can point back to the new head.",
+    ("delete_at", "single"): "Delete walks to the node before the target: O(n). "
+                             "Deleting the head is O(1).",
+    ("delete_at", "double"): "O(n) in the middle, O(1) at the head or the tail "
+                             "(prev pointers plus a tail pointer).",
+    ("delete_at", "circular"): "O(n): deleting the head walks to the tail to "
+                               "re-link the circle.",
+    ("delete_value", None): "Delete by value is O(n): it has to search for the "
+                            "value first, one node at a time.",
+    ("search_value", None): "Search is O(n): a linked list has no index, so it "
+                            "checks the nodes one by one from the head.",
+    ("get_at", "single"): "Access is O(n): it follows next pointers from the head, "
+                          "unlike an array's O(1) index.",
+    ("get_at", "double"): "Access is O(n), but a doubly linked list starts from "
+                          "whichever end is closer, so at most n/2 steps.",
+    ("get_at", "circular"): "Access is O(n): it follows next pointers from the "
+                            "head, unlike an array's O(1) index.",
+}
+OVERVIEW = ("Linked lists make links cheap but finding things slow: changing the "
+            "links at a node you already hold is O(1), but reaching a position "
+            "or a value takes O(n) steps from the head. Space is O(n).")
+
+
+def empty_counts():
+    return {name: 0 for name in COUNTERS}
+
+
+def count_step(counts, state):
+    """Add one to the counter this step names, if any."""
+    name = state.get("count")
+    if name in counts:
+        counts[name] += 1
+
+
+def complexity_rows():
+    return [("Insert", "O(n)"), ("Delete", "O(n)"), ("Search", "O(n)"),
+            ("Access", "O(n)"), ("Space", "O(n)")]
+
+
+def why(method, mode):
+    """The note for this operation on this list type (or the overview)."""
+    return WHY.get((method, mode)) or WHY.get((method, None)) or OVERVIEW

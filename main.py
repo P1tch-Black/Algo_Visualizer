@@ -1134,7 +1134,7 @@ def main(page: ft.Page):
 
   # Keyboard shortcuts for the topic pages (ignored while typing in a box):
   #   Space        play / pause
-  #   Right arrow  one step
+  #   Right arrow  one step       Left arrow  one step back
   #   R            reset
   #   ? or F1      help card      Esc  close it
   async def on_key(e):
@@ -1163,6 +1163,10 @@ def main(page: ft.Page):
       button = playback["pause" if running else "play"]
     elif name == "arrowright":
       button = playback["step"]
+    elif name == "arrowleft":
+      button = playback.get("back")
+      if button is None or not getattr(button, "visible", True):
+        return  # this page has no step back yet
     elif name == "r":
       button = playback["reset"]
     else:

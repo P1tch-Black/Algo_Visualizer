@@ -71,6 +71,7 @@ TEAM = [
 SHORTCUTS = [
     ("Space", "Play / pause"),
     ("→", "Next step"),
+    ("←", "Step back (where the ◀ button shows)"),
     ("R", "Reset"),
     ("Enter", "Run the main action of a text box (Push, Insert, Create…)"),
     ("?  or  F1", "Open this help"),

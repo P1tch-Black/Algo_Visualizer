@@ -931,6 +931,9 @@ def build_view(
     pause = neo_icon_button(ft.Icons.PAUSE_ROUNDED, "Pause  (Space)")
     step = neo_icon_button(ft.Icons.SKIP_NEXT_ROUNDED, "Step  (→)")
     reset = neo_icon_button(ft.Icons.REPLAY_ROUNDED, "Reset  (R)")
+    # Step back: hidden until a page supports it (see enable_step_back).
+    back = neo_icon_button(ft.Icons.SKIP_PREVIOUS_ROUNDED, "Step back  (←)")
+    back.visible = False
     speed_box, speed_slider = neo_slider(1, 10, 5, width=160)
     speed_slider.divisions = 9     # whole steps 1..10
     speed_slider.label = "{value}"  # shows the speed while dragging
@@ -939,6 +942,7 @@ def build_view(
         "pause": pause,
         "step": step,
         "reset": reset,
+        "back": back,
     }
     handles["speed_slider"] = speed_slider
     handles["speed_box"] = speed_box
@@ -1002,6 +1006,109 @@ def _rule():
   )
 
 
+def enable_step_back(handles, on_back):
+  """Show the Step back button (and the ← key) on a topic page.
+  on_back(e) goes one step back; it may be async."""
+  back = handles["playback"]["back"]
+  back.on_click = on_back
+  back.visible = True
+
+
+def _info_chip(label, value, strong=False):
+  """A small pressed-in pill: "Comparisons 12" or "Worst O(n²)"."""
+  value_text = ft.Text(str(value), size=13, weight=ft.FontWeight.BOLD,
+                       color=PRESSED_TEXT if strong else TEXT_PRIMARY)
+  chip = ft.Container(
+      content=ft.Row([ft.Text(label, size=12, color=TEXT_MUTED), value_text],
+                     spacing=6, tight=True,
+                     vertical_alignment=ft.CrossAxisAlignment.CENTER),
+      padding=ft.Padding.symmetric(horizontal=12, vertical=6),
+      border_radius=14,
+  )
+  make_inset(chip)
+  return chip, value_text
+
+
+def make_info_bar(handles):
+  """The strip under a topic's drawing: live counters on the left, the
+  complexity of the current algorithm / operation on the right, and a
+  "why?" note that opens from the (i) button. Hidden until a page uses it.
+
+  Adds to handles:
+    set_counts({"Comparisons": 12, "Swaps": 5})   values update in place
+    set_complexity([("Worst", "O(n²)"), ...], note="why...", active=None)
+        active: the label to emphasize (e.g. the operation that just ran)
+  """
+  counters = ft.Row([], spacing=8, wrap=True, run_spacing=8)
+  complexity = ft.Row([], spacing=8, wrap=True, run_spacing=8)
+  note_text = ft.Text("", size=12.5, color=TEXT_PRIMARY)
+  note = ft.Container(content=note_text, visible=False,
+                      padding=ft.Padding.symmetric(horizontal=14, vertical=10),
+                      border_radius=14)
+  make_inset(note)
+  info_icon = ft.Icon(_icon("INFO_OUTLINE_ROUNDED", "INFO_OUTLINE"), size=18,
+                      color=TEXT_MUTED)
+  info_button = ft.Container(content=info_icon, width=32, height=32,
+                             border_radius=16, alignment=ft.Alignment(0, 0),
+                             tooltip="Why this complexity?", visible=False)
+  hand_cursor(info_button)
+  state = {"keys": None, "values": {}}
+
+  def note_visible(on):
+    note.visible = on
+    info_icon.color = PRESSED_TEXT if on else TEXT_MUTED
+
+  def toggle_note(e):
+    note_visible(not note.visible and bool(note_text.value))
+    _safe_update(bar)
+
+  info_button.on_click = toggle_note
+
+  def set_counts(counts):
+    keys = tuple(counts)
+    if keys != state["keys"]:
+      state["keys"] = keys
+      state["values"] = {}
+      chips = []
+      for name in keys:
+        chip, value_text = _info_chip(name, counts[name])
+        state["values"][name] = value_text
+        chips.append(chip)
+      counters.controls = chips
+    else:
+      for name in keys:
+        state["values"][name].value = str(counts[name])
+    bar.visible = True
+
+  def set_complexity(rows, note=None, active=None):
+    chips = [ft.Text("Complexity", size=12, weight=ft.FontWeight.BOLD,
+                     color=TEXT_MUTED)]
+    for label, value in rows:
+      chip, _ = _info_chip(label, value,
+                           strong=(active is None or label == active))
+      if active is not None and label != active:
+        chip.opacity = 0.7
+      chips.append(chip)
+    note_text.value = note or ""
+    info_button.visible = bool(note)
+    if not note:
+      note_visible(False)
+    complexity.controls = chips + [info_button]
+    bar.visible = True
+
+  handles["set_counts"] = set_counts
+  handles["set_complexity"] = set_complexity
+  bar = ft.Column(
+      [ft.Row([counters, complexity], wrap=True, spacing=16, run_spacing=8,
+              alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+              vertical_alignment=ft.CrossAxisAlignment.CENTER),
+       note],
+      spacing=8,
+      visible=False,
+  )
+  return bar
+
+
 def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
               status, actions, link_width, header_extras=(), sliders=(),
               compact=(), subheader=None):
@@ -1057,7 +1164,9 @@ def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
   viz.padding = 0
   # STRETCH: the drawing area spans the stage's full width, so drawings
   # that center themselves (Stacks, Queues) end up in the middle.
-  left = ft.Column([header] + ([subheader] if subheader else []) + [viz],
+  info_bar = make_info_bar(handles)
+  left = ft.Column([header] + ([subheader] if subheader else [])
+                   + [viz, info_bar],
                    spacing=14, expand=True,
                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
 
@@ -1101,7 +1210,7 @@ def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
   play.border = ft.Border.all(4, BASE)     # sits in the dock like a socket
   inner_content(play).size = 28
   play.shadow = raised_shadow(5, 12)
-  for key in ("reset", "pause", "step"):   # smaller round buttons
+  for key in ("reset", "pause", "step", "back"):   # smaller round buttons
     btn = pb[key]
     btn.width = btn.height = DOCK_BUTTON
     btn.border_radius = DOCK_BUTTON / 2
@@ -1112,7 +1221,7 @@ def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
       field.content_padding = ft.Padding.symmetric(horizontal=12, vertical=7)
       field.text_size = 13
   handles["speed_slider"].width = DOCK_SLIDER_WIDTH
-  right_items = [pb["step"], _rule(),
+  right_items = [pb["back"], pb["step"], _rule(),
                  ft.Text("Speed", size=12, color=TEXT_MUTED),
                  handles["speed_box"]]
   for label, box in sliders:

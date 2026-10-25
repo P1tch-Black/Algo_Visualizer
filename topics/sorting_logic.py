@@ -47,6 +47,20 @@ Counting and Radix Sort also fill these keys, drawn as extra panels
   state["title"]        Radix: replaces the input panel's title for a while
 The entry can rename the three panels with "titles": (input, count, output)
 and caption the count cells with "count_caption", e.g. "digit {i}".
+
+Learning extras (shown in the strip under the bars)
+---------------------------------------------------
+  "counters"    the live counts, in the order they are shown:
+                [(name, {step: rule, ...}), ...]
+                Every time the generator yields one of those steps the count
+                goes up by one. A rule is True (always count it) or a
+                function of the state that says whether this one counts,
+                e.g. only real swaps, not "already in place".
+  "complexity"  {"best", "average", "worst", "space": Big-O text,
+                 "stable": True / False, "why": one or two plain sentences}
+
+The counts come only from the steps, so going back a step (the page replays
+the run up to the step before) gives exactly the same numbers.
 """
 
 import random
@@ -1440,10 +1454,62 @@ def quick_sort(a):
 
 
 # ---------------------------------------------------------------------------
+# Counter rules (see "Learning extras" at the top)
+# ---------------------------------------------------------------------------
+def _real_swap(state):
+  """Selection / Quick: count a swap only when two values really trade
+  places (not "already in place / already on the left side")."""
+  return (state.get("message") or "").startswith("Swap")
+
+
+def _real_compare(state):
+  """Insertion: step 5 is also shown when j runs off the start, which
+  compares nothing."""
+  return (state.get("message") or "").startswith("Is ")
+
+
+def empty_counts(info):
+  """{counter name: 0} in display order, for an ALGORITHMS entry."""
+  return {name: 0 for name, _ in (info or {}).get("counters", [])}
+
+
+def count_step(info, counts, step, state):
+  """Add this yielded step to `counts` (a dict from empty_counts)."""
+  for name, rules in (info or {}).get("counters", []):
+    rule = rules.get(step)
+    if rule is True or (callable(rule) and rule(state)):
+      counts[name] += 1
+
+
+def complexity_rows(info):
+  """[(label, value), ...] for the complexity strip, plus the note."""
+  c = (info or {}).get("complexity")
+  if not c:
+    return [], None
+  rows = [("Best", c["best"]), ("Average", c["average"]),
+          ("Worst", c["worst"]), ("Space", c["space"]),
+          ("Stable", "Yes" if c["stable"] else "No")]
+  return rows, c["why"]
+
+
+# ---------------------------------------------------------------------------
 # Registry: the Sorting page looks algorithms up here by their chip name.
 # ---------------------------------------------------------------------------
 ALGORITHMS = {
     "Bubble": {
+        "counters": [
+            ("Comparisons", {6: True}),
+            ("Swaps", {7: True}),
+            ("Passes", {3: True}),
+        ],
+        "complexity": {
+            "best": "O(n)", "average": "O(n²)", "worst": "O(n²)",
+            "space": "O(1)", "stable": True,
+            "why": "Each pass compares neighbours and carries the largest value "
+                   "to the end: up to n − 1 passes of up to n − 1 comparisons. "
+                   "A pass with no swaps stops early, so a sorted array takes "
+                   "just one pass (the O(n) best case).",
+        },
         "steps": bubble_sort,
         "code": BUBBLE_CODE,
         "legend": [
@@ -1454,6 +1520,18 @@ ALGORITHMS = {
         ],
     },
     "Selection": {
+        "counters": [
+            ("Comparisons", {6: True}),
+            ("Swaps", {8: _real_swap}),
+            ("Passes", {3: True}),
+        ],
+        "complexity": {
+            "best": "O(n²)", "average": "O(n²)", "worst": "O(n²)",
+            "space": "O(1)", "stable": False,
+            "why": "It always scans the whole unsorted part to find the "
+                   "smallest value, even when the array is already sorted, so "
+                   "every case is O(n²). It makes at most n − 1 swaps.",
+        },
         "steps": selection_sort,
         "code": SELECTION_CODE,
         "legend": [
@@ -1465,6 +1543,18 @@ ALGORITHMS = {
         ],
     },
     "Insertion": {
+        "counters": [
+            ("Comparisons", {5: _real_compare}),
+            ("Shifts", {6: True}),
+            ("Insertions", {8: True}),
+        ],
+        "complexity": {
+            "best": "O(n)", "average": "O(n²)", "worst": "O(n²)",
+            "space": "O(1)", "stable": True,
+            "why": "Each value moves left past the bigger values before it. A "
+                   "sorted array needs no shifts (O(n)); a reversed one shifts "
+                   "every value all the way to the front (O(n²)).",
+        },
         "steps": insertion_sort,
         "code": INSERTION_CODE,
         "lift": True,  # leave room above the floor for the lifted key
@@ -1476,6 +1566,18 @@ ALGORITHMS = {
         ],
     },
     "Merge": {
+        "counters": [
+            ("Comparisons", {15: True}),
+            ("Writes", {16: True, 19: True, 23: True, 27: True}),
+            ("Merges", {7: True}),
+        ],
+        "complexity": {
+            "best": "O(n log n)", "average": "O(n log n)",
+            "worst": "O(n log n)", "space": "O(n)", "stable": True,
+            "why": "The array is halved about log₂ n times, and every level "
+                   "merges all n values. The halves are copied while merging, "
+                   "which is the O(n) extra space.",
+        },
         "steps": merge_sort,
         "code": MERGE_CODE,
         "legend": [
@@ -1487,6 +1589,18 @@ ALGORITHMS = {
         ],
     },
     "Counting": {
+        "counters": [
+            ("Reads", {4: True, 9: True}),
+            ("Count updates", {5: True, 7: True, 10: True}),
+            ("Writes", {11: True, 13: True}),
+        ],
+        "complexity": {
+            "best": "O(n + k)", "average": "O(n + k)", "worst": "O(n + k)",
+            "space": "O(n + k)", "stable": True,
+            "why": "No comparisons at all: one pass counts the n values, one "
+                   "pass runs over the k counts (k = the largest value), and "
+                   "one pass places the values. Fast when k is small.",
+        },
         "steps": counting_sort,
         "code": COUNTING_CODE,
         "view": "counting",    # draws the count and output arrays too
@@ -1500,6 +1614,18 @@ ALGORITHMS = {
         ],
     },
     "Radix": {
+        "counters": [
+            ("Passes", {5: True}),
+            ("Digit reads", {13: True, 18: True}),
+            ("Writes", {20: True, 22: True}),
+        ],
+        "complexity": {
+            "best": "O(d·(n + b))", "average": "O(d·(n + b))",
+            "worst": "O(d·(n + b))", "space": "O(n + b)", "stable": True,
+            "why": "One stable counting sort per digit: d passes (d = digits in "
+                   "the largest value), each over the n values and b = 10 "
+                   "buckets. No values are ever compared with each other.",
+        },
         "steps": radix_sort,
         "code": RADIX_CODE,
         "view": "counting",       # same three panels as Counting Sort
@@ -1516,6 +1642,19 @@ ALGORITHMS = {
         ],
     },
     "Quick": {
+        "counters": [
+            ("Comparisons", {11: True}),
+            ("Swaps", {13: _real_swap, 14: True}),
+            ("Partitions", {8: True}),
+        ],
+        "complexity": {
+            "best": "O(n log n)", "average": "O(n log n)", "worst": "O(n²)",
+            "space": "O(log n)", "stable": False,
+            "why": "A good pivot splits the range in half, giving about log₂ n "
+                   "levels of n work. With the last value as the pivot, an "
+                   "already sorted array splits 0 / n − 1 every time: the O(n²) "
+                   "worst case. The space is the recursion.",
+        },
         "steps": quick_sort,
         "code": QUICK_CODE,
         "legend": [

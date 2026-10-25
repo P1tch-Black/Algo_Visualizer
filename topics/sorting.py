@@ -168,6 +168,8 @@ def build(page):
       pair=None, swap=False, sorted_from=None, sorted_to=None, marks={}, lift=None, extra=None,
       step=None, line=None,
       algo="Bubble", lang="Python", size=DEFAULT_SIZE,
+      taken=0,       # steps shown so far in this run (for Step back)
+      counts={},     # live counters, e.g. {"Comparisons": 12, "Swaps": 5}
   )
   bars = dict(spacers=[], labels=[], rects=[], strips=[], gaps=[], shown=[],
               colors=[],
@@ -612,6 +614,8 @@ def build(page):
   def clear_run_state():
     st["step"] = None
     st["gen"] = None
+    st["taken"] = 0
+    st["counts"] = logic.empty_counts(algo_info())
     st["done"] = False
     st["pair"] = None
     st["swap"] = False
@@ -632,6 +636,7 @@ def build(page):
     clear_run_state()
     rebuild_bars()
     set_step(None)
+    show_counts()
     say("Press Play to start")
 
   def reset_array():
@@ -640,6 +645,7 @@ def build(page):
     clear_run_state()
     set_step(None)
     paint()
+    show_counts()
     say("Press Play to start")
 
   # --------------------------------------------------------------- playback
@@ -669,7 +675,19 @@ def build(page):
       st["extra"]["title"] = None
     set_step(None)
     paint()
+    show_counts()
     say("Sorted!", "success")
+
+  # ------------------------------------------------------ learning extras
+  def show_counts():
+    if "set_counts" in handles and st["counts"]:
+      handles["set_counts"](st["counts"])
+
+  def show_complexity():
+    if "set_complexity" in handles:
+      rows, why = logic.complexity_rows(algo_info())
+      if rows:
+        handles["set_complexity"](rows, note=why)
 
   def advance():
     """Run one step of the algorithm. Returns False when it has finished."""
@@ -680,6 +698,13 @@ def build(page):
     except StopIteration:
       finish()
       return False
+    st["taken"] += 1
+    logic.count_step(algo_info(), st["counts"], step, state)
+    show_state(step, state)
+    return True
+
+  def show_state(step, state):
+    """Draw one step: colors, code line, status text and counters."""
     st["pair"] = state.get("pair")
     st["swap"] = state.get("swap", False)
     st["sorted_from"] = state.get("sorted_from")
@@ -699,7 +724,42 @@ def build(page):
     set_step(step)
     say_step(state)
     paint()
-    return True
+    show_counts()
+
+  def step_back():
+    """Go back one step. A generator can't run backwards, so the run is
+    replayed from the original array up to the step before (without
+    drawing), then that step is drawn. Counts come out the same too."""
+    target = st["taken"] - 1
+    if target < 0 or not algo_info():
+      say("Already at the start. Press Play or Step to begin.")
+      return
+    st["arr"][:] = st["original"]
+    clear_run_state()
+    info = algo_info()
+    gen = info["steps"](st["arr"])
+    last = None
+    for _ in range(target):
+      step, state = next(gen)
+      logic.count_step(info, st["counts"], step, state)
+      last = (step, state)
+    st["gen"] = gen
+    st["taken"] = target
+    if last:
+      show_state(*last)
+    else:
+      st["gen"] = None   # back at the very start: Play begins a fresh run
+      set_step(None)
+      paint()
+      show_counts()
+      say("Back at the start")
+
+  def on_back(e):
+    if not supported():
+      return
+    stop()
+    step_back()
+    page.update()
 
   async def on_play(e):
     if st["running"] or not supported():
@@ -792,6 +852,8 @@ def build(page):
     clear_run_state()
     render_code()
     set_legend()
+    show_complexity()
+    show_counts()
     message = (
         "Press Play to start" if algo_info()
         else f"{name} sort isn't connected yet"
@@ -939,9 +1001,11 @@ def build(page):
   playback["pause"].on_click = on_pause
   playback["step"].on_click = on_step
   playback["reset"].on_click = on_reset
+  neo_ui.enable_step_back(handles, on_back)   # the ◀ button and the ← key
 
-  # First array, code listing and legend.
+  # First array, code listing, legend, counters and complexity.
   new_array(logic.random_array(DEFAULT_SIZE, *logic.DEFAULT_VALUES[:2]))
   render_code()
   set_legend()
+  show_complexity()
   return view, handles

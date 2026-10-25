@@ -16,7 +16,16 @@ Each operation is a generator. It yields dicts:
     {"method": "enqueue" | "dequeue" | "peek",
      "part": "check" | "fail" | "act",
      "marks": {slot index: "new" | "remove" | "peek"},
-     "message": text for the status line}
+     "message": text for the status line,
+     "count": name of the counter this step adds one to (optional)}
+
+Learning extras (the strip under the drawing)
+---------------------------------------------
+  COUNTERS     the counters shown, in order. A step with "count": name adds
+               one to that counter, so going back a step (the page replays
+               the operations) gives the same numbers.
+  COMPLEXITY   {operation: (Big-O, why)} plus SPACE, shown for the
+               operation that is running.
 """
 
 import re
@@ -336,7 +345,7 @@ def code_for(language):
 def enqueue_steps(queue, value):
     """Add `value` at the REAR."""
     if queue.is_full():
-        yield {"method": "enqueue", "part": "fail",
+        yield {"method": "enqueue", "part": "fail", "count": "Overflows",
                "marks": {i: "remove" for i in range(queue.size())},
                "message": f"OVERFLOW: the queue is full ({queue.capacity}/"
                           f"{queue.capacity}). Dequeue something first."}
@@ -344,7 +353,7 @@ def enqueue_steps(queue, value):
     yield {"method": "enqueue", "part": "check", "marks": {},
            "message": f"Checking is_full()... not full, adding {value} at the REAR."}
     queue.enqueue(value)
-    yield {"method": "enqueue", "part": "act",
+    yield {"method": "enqueue", "part": "act", "count": "Enqueues",
            "marks": {queue.size() - 1: "new"},
            "message": f"Enqueued {value} at index {queue.size() - 1} (now the REAR). "
                       f"Size is {queue.size()}."}
@@ -354,12 +363,14 @@ def dequeue_steps(queue):
     """Remove the FRONT item."""
     if queue.is_empty():
         yield {"method": "dequeue", "part": "fail", "marks": {},
+               "count": "Underflows",
                "message": "UNDERFLOW: the queue is empty, nothing to dequeue."}
         return
     yield {"method": "dequeue", "part": "check", "marks": {0: "remove"},
            "message": f"Removing the FRONT item ({queue.peek()})..."}
     value = queue.dequeue()
     yield {"method": "dequeue", "part": "act", "marks": {},
+           "count": "Dequeues",
            "message": f"Dequeued {value}. Every other item moved one step toward "
                       f"the front. Size is {queue.size()}."}
 
@@ -368,6 +379,7 @@ def peek_steps(queue):
     """Read the FRONT item without removing it."""
     if queue.is_empty():
         yield {"method": "peek", "part": "fail", "marks": {},
+               "count": "Underflows",
                "message": "The queue is empty - there is nothing to peek at."}
         return
     yield {"method": "peek", "part": "check", "marks": {},
@@ -375,5 +387,42 @@ def peek_steps(queue):
     value = queue.peek()
     message = f"Peek: the FRONT item is {value}. It was NOT removed."
     yield {"method": "peek", "part": "act", "marks": {0: "peek"},
-           "message": message}
+           "count": "Peeks", "message": message}
     yield {"method": "peek", "part": "act", "marks": {}, "message": message}
+
+
+# ---------------------------------------------------------------------
+#  Learning extras
+# ---------------------------------------------------------------------
+COUNTERS = ["Enqueues", "Dequeues", "Peeks", "Overflows", "Underflows"]
+
+COMPLEXITY = {
+    "enqueue": ("O(1)", "Enqueue appends at the rear, so nothing else moves: O(1)."),
+    "dequeue": ("O(n)", "Dequeue is O(n) here: items.pop(0) shifts every other "
+                        "item one step toward the front. A circular buffer (or "
+                        "Python's collections.deque) makes it O(1)."),
+    "peek": ("O(1)", "Peek just reads items[0]: O(1)."),
+}
+SPACE = "O(n)"
+OVERVIEW = ("Enqueue and Peek are O(1). Dequeue is O(n) in this list-based "
+            "queue because the remaining items shift forward; a circular "
+            "buffer or collections.deque makes it O(1). Space is O(n) for n items.")
+
+
+def empty_counts():
+  return {name: 0 for name in COUNTERS}
+
+
+def count_step(counts, state):
+  """Add one to the counter this step names, if any."""
+  name = state.get("count")
+  if name in counts:
+    counts[name] += 1
+
+
+def complexity_rows():
+  """[(label, Big-O), ...] for the strip."""
+  return [("Enqueue", COMPLEXITY["enqueue"][0]),
+          ("Dequeue", COMPLEXITY["dequeue"][0]),
+          ("Peek", COMPLEXITY["peek"][0]),
+          ("Space", SPACE)]

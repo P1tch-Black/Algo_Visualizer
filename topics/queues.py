@@ -82,6 +82,9 @@ def build(page):
       queue=logic.Queue(logic.DEFAULT_CAPACITY), lang="Python",
       gen=None, running=False, token=0,
       method="", part="", steps={}, marks={},
+      # Step back: every operation since the queue was made, as
+      # [kind, args, steps shown], plus the total steps shown.
+      ops=[], taken=0, counts=logic.empty_counts(),
   )
   handles = {}
 
@@ -220,6 +223,34 @@ def build(page):
     speed = handles["speed_slider"].value or 5
     return 3.0 / speed
 
+  # ------------------------------------------------------ learning extras
+  def show_counts():
+    if "set_counts" in handles:
+      handles["set_counts"](st["counts"])
+
+  def show_complexity(method=None):
+    if "set_complexity" in handles:
+      active = method.capitalize() if method in logic.COMPLEXITY else None
+      note = logic.COMPLEXITY[method][1] if active else logic.OVERVIEW
+      handles["set_complexity"](logic.complexity_rows(), note=note,
+                                active=active)
+
+  def make_steps(kind, args, queue):
+    """The step generator for one operation on `queue`."""
+    if kind == "enqueue":
+      return logic.enqueue_steps(queue, *args)
+    if kind == "dequeue":
+      return logic.dequeue_steps(queue)
+    return logic.peek_steps(queue)
+
+  def show_state(state):
+    st["marks"] = dict(state["marks"])
+    show_step(state["method"], state["part"])
+    say(state["message"], neo_ui.message_kind(state["message"]))
+    paint()
+    show_counts()
+    show_complexity(state["method"])
+
   def advance():
     """Show the next step. False when the operation is done (its last step
     stays on screen, like the prototype)."""
@@ -231,11 +262,50 @@ def build(page):
       st["gen"] = None
       st["running"] = False
       return False
-    st["marks"] = dict(state["marks"])
-    show_step(state["method"], state["part"])
-    say(state["message"], neo_ui.message_kind(state["message"]))
-    paint()
+    if st["ops"]:
+      st["ops"][-1][2] += 1
+    st["taken"] += 1
+    logic.count_step(st["counts"], state)
+    show_state(state)
     return True
+
+  def step_back():
+    """Go back one step, even into an earlier operation. Generators can't
+    run backwards, so a fresh queue replays every operation up to the step
+    before; later operations are dropped (like undo)."""
+    target = st["taken"] - 1
+    if target < 0:
+      say("Already at the start. Enqueue something first.")
+      return
+    queue = logic.Queue(st["queue"].capacity)
+    counts = logic.empty_counts()
+    kept, gen, last, left = [], None, None, target
+    for kind, args, shown in st["ops"]:
+      if left == 0:
+        break
+      gen = make_steps(kind, args, queue)
+      take = min(shown, left)
+      for _ in range(take):
+        last = next(gen)
+        logic.count_step(counts, last)
+      left -= take
+      kept.append([kind, args, take])
+    st.update(queue=queue, counts=counts, ops=kept, taken=target,
+              gen=gen if kept else None)
+    if last:
+      show_state(last)
+    else:
+      st["marks"] = {}
+      show_step("", "")
+      say("Back to the start: the queue is empty again.")
+      paint()
+      show_counts()
+      show_complexity()
+
+  def on_back(e):
+    stop()
+    step_back()
+    page.update()
 
   async def run():
     st["running"] = True
@@ -248,9 +318,10 @@ def build(page):
       await asyncio.sleep(delay_seconds())
     page.update()
 
-  async def start(steps):
+  async def start(kind, *args):
     stop()
-    st["gen"] = steps
+    st["ops"].append([kind, args, 0])
+    st["gen"] = make_steps(kind, args, st["queue"])
     st["marks"] = {}
     await run()
 
@@ -268,21 +339,24 @@ def build(page):
     text = (field.value or "").strip()
     value = logic.parse_value(text) if text else random.randint(1, 99)
     field.value = ""
-    await start(logic.enqueue_steps(st["queue"], value))
+    await start("enqueue", value)
 
   async def on_dequeue(e):
     if not busy():
-      await start(logic.dequeue_steps(st["queue"]))
+      await start("dequeue")
 
   async def on_peek(e):
     if not busy():
-      await start(logic.peek_steps(st["queue"]))
+      await start("peek")
 
   def new_queue(capacity):
     stop()
     st["gen"] = None
     st["queue"] = logic.Queue(capacity)
     st["marks"] = {}
+    st.update(ops=[], taken=0, counts=logic.empty_counts())
+    show_counts()
+    show_complexity()
     show_step("", "")
     say(f"New empty queue created with capacity {capacity}.")
     paint()
@@ -398,9 +472,12 @@ def build(page):
   playback["pause"].on_click = on_pause
   playback["step"].on_click = on_step
   playback["reset"].on_click = on_reset
+  neo_ui.enable_step_back(handles, on_back)   # the ◀ button and the ← key
 
   render_code()
   paint()
+  show_counts()
+  show_complexity()
   say("Empty queue created. Type some data and press Enqueue "
       "(blank adds a random number).")
   return view, handles

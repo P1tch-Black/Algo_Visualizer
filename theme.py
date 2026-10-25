@@ -30,14 +30,14 @@ LIGHT = dict(
     TEXT_PRIMARY="#3A3430",
     TEXT_MUTED="#6F655C",
     DIVIDER="#DED4C6",
-    PRESSED_TEXT="#5C0C20",
+    PRESSED_TEXT="#801414",
     NAV_ICON="#5A524C",
-    CARD_ICON="#821515",
+    CARD_ICON="#801414",
     INSET_A="#E2D9CB",
     INSET_B="#F7F2EA",
     INSET_BORDER="#DCD2C3",
     HIGHLIGHT="#EBD6CF",
-    ACCENT="#821515",
+    ACCENT="#801414",
     PILL="#C4BAAB",
 )
 
@@ -48,14 +48,14 @@ DARK = dict(
     TEXT_PRIMARY="#EDE6DC",
     TEXT_MUTED="#A39A8F",
     DIVIDER="#3D3935",
-    PRESSED_TEXT="#F06262",   # selected items: strong red (was pastel #F0A8A8)
+    PRESSED_TEXT="#801414",   # selected items: the sidebar maroon (was #F06262)
     NAV_ICON="#CFC6BA",
-    CARD_ICON="#F06262",      # Home/About icons, same red (was #E07878)
+    CARD_ICON="#801414",      # Home/About icons: the sidebar maroon (was #F06262)
     INSET_A="#211F1C",
     INSET_B="#2F2B28",
     INSET_BORDER="#3A3631",
     HIGHLIGHT="#4A3634",
-    ACCENT="#C04848",
+    ACCENT="#801414",         # play, sliders, hero: the sidebar maroon (was #C04848)
     PILL="#1D1B19",
 )
 

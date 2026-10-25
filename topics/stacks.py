@@ -54,9 +54,19 @@ LEGEND = [
     (STATE_COLORS["swapping"], "Popped"),
 ]
 
-SLOT_HEIGHT = 34
-SLOT_WIDTH = 200
-WALL = 3
+# The stack never grows past its capacity, so it is drawn large to use the
+# stage: DRAW_SCALE x the base sizes (1.35 = 35% larger). Everything in the
+# drawing (slots, walls, numbers, labels) scales together.
+DRAW_SCALE = 1.35
+
+
+def _z(size):
+  return round(size * DRAW_SCALE, 1)
+
+
+SLOT_HEIGHT = _z(34)
+SLOT_WIDTH = _z(200)
+WALL = _z(3)
 
 
 def build(page):
@@ -98,16 +108,16 @@ def build(page):
       flash = st["flash"]
       role = flash[1] if flash and flash[0] == i else None
       inner = ft.Container(
-          content=ft.Text(str(items[i]), size=16, weight=ft.FontWeight.BOLD,
+          content=ft.Text(str(items[i]), size=_z(16), weight=ft.FontWeight.BOLD,
                           color=ITEM_TEXT, no_wrap=True),
           bgcolor=FLASH_COLORS[role],
-          border_radius=6,
+          border_radius=_z(6),
           alignment=ft.Alignment(0, 0),
           expand=True,
       )
     elif i == 0 and not items:
       inner = ft.Container(
-          content=ft.Text("(empty) Push a value", size=13, italic=True,
+          content=ft.Text("(empty) Push a value", size=_z(13), italic=True,
                           color=neo_ui.TEXT_MUTED),
           alignment=ft.Alignment(0, 0),
           expand=True,
@@ -115,7 +125,7 @@ def build(page):
     else:
       inner = None
     return ft.Container(content=inner, width=SLOT_WIDTH, height=SLOT_HEIGHT,
-                        padding=ft.Padding.symmetric(horizontal=4, vertical=2))
+                        padding=ft.Padding.symmetric(horizontal=_z(4), vertical=_z(2)))
 
   def paint():
     items = st["items"]
@@ -126,16 +136,16 @@ def build(page):
 
     # Index numbers on the left, "<- TOP" on the right, same slot heights.
     indexes = ft.Column(
-        [ft.Container(width=28, height=SLOT_HEIGHT,
+        [ft.Container(width=_z(28), height=SLOT_HEIGHT,
                       alignment=ft.Alignment(1, 0),
-                      content=ft.Text(str(i), size=12, color=muted))
+                      content=ft.Text(str(i), size=_z(12), color=muted))
          for i in order],
         spacing=0, tight=True,
     )
     pointer = ft.Column(
         [ft.Container(
-            width=90, height=SLOT_HEIGHT, alignment=ft.Alignment(-1, 0),
-            content=ft.Text("← TOP", size=14, weight=ft.FontWeight.BOLD,
+            width=_z(90), height=SLOT_HEIGHT, alignment=ft.Alignment(-1, 0),
+            content=ft.Text("← TOP", size=_z(14), weight=ft.FontWeight.BOLD,
                             color=neo_ui.PRESSED_TEXT) if i == top else None)
          for i in order],
         spacing=0, tight=True,
@@ -163,9 +173,9 @@ def build(page):
         tight=True,
     )
     drawing.controls = [
-        ft.Text(f"Size: {len(items)} / {logic.CAPACITY}", size=14,
+        ft.Text(f"Size: {len(items)} / {logic.CAPACITY}", size=_z(14),
                 weight=ft.FontWeight.BOLD, color=neo_ui.TEXT_PRIMARY),
-        ft.Row([indexes, tube, pointer], spacing=8, tight=True,
+        ft.Row([indexes, tube, pointer], spacing=_z(8), tight=True,
                vertical_alignment=ft.CrossAxisAlignment.START),
     ]
 
@@ -308,48 +318,23 @@ def build(page):
       spacing=18,
       wrap=True,
   )
-  title_row = ft.Row(
-      [title_block, legend_row],
-      alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-      vertical_alignment=ft.CrossAxisAlignment.CENTER,
-  )
-
   lang_row, _get_language = neo_chip_group(
       logic.LANGUAGE_NAMES, selected=st["lang"], on_change=on_language
   )
   handles["lang_row"] = lang_row  # main.py remembers the language
-  lang_cell = ft.Container(content=lang_row)
-  code.follow(lang_cell)
-  handles["value_field"].width = 190
-  actions_row.expand = True
-  top_row = ft.Row(
-      [actions_row, lang_cell],
-      spacing=16,
-      vertical_alignment=ft.CrossAxisAlignment.START,
-  )
-
   viz.alignment = None
   viz.content = drawing
-  middle_row = ft.Row(
-      [viz, code.splitter, code.box],
-      expand=True,
-      spacing=0,
-      vertical_alignment=ft.CrossAxisAlignment.STRETCH,
-  )
-  view.controls[:4] = [title_row, divider, top_row, middle_row]
-
-  # Playback bar: status text in the middle.
-  playback_row = view.controls[-1].content
-  for i, control in enumerate(playback_row.controls):
-    if (getattr(control, "expand", None) is True
-        and getattr(control, "content", None) is None):
-      playback_row.controls[i] = ft.Container(
-          content=status, expand=True,
-          padding=ft.Padding.symmetric(horizontal=12),
-      )
-      break
-
+  handles["value_field"].width = 150
   buttons = handles["buttons"]
+  # Floating Dock layout (see neo_ui.dock_page).
+  view = neo_ui.dock_page(
+      handles, title="Stack", legend=legend_row,
+      code_box=code.box, splitter=code.splitter, lang_row=lang_row,
+      status=status, link_width=code.follow,
+      actions=[handles["value_box"], buttons["Push"], buttons["Pop"],
+               buttons["Peek"], buttons["Clear"]],
+  )
+
   buttons["Push"].on_click = on_push
   handles["value_field"].on_submit = on_push  # Enter = Push
   handles["is_running"] = lambda: st["running"]

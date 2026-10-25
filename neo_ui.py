@@ -22,7 +22,7 @@ TEXT_PRIMARY = "#3A3430"
 TEXT_MUTED = "#6F655C"  # a bit darker to stay readable on the new base
 DIVIDER = "#DED4C6"
 ACCENT = "#4C7BD9"
-PRESSED_TEXT = "#5C0C20"  # text/icon color for pressed-in items
+PRESSED_TEXT = "#801414"  # text/icon color for pressed-in items
 NAV_ICON = "#5A524C"                      # sidebar icon color (unselected)
 INSET_GRADIENT = ["#E2D9CB", "#F7F2EA"]   # pressed-in fill
 INSET_BORDER = "#DCD2C3"                  # pressed-in outline
@@ -44,9 +44,14 @@ STATE_COLORS = {
 # How far the white highlight sits from an element, compared with the dark
 # shadow (1.0 = same distance, 0.9 = 10% closer).
 LIGHT_SHADOW_DISTANCE = 0.9
+# Scales every raised shadow in the app: how far it falls and how soft it
+# spreads (1.0 = the original size, 0.6 = 40% smaller).
+SHADOW_SCALE = 0.6
 
 
 def raised_shadow(distance=6, blur=12):
+  distance *= SHADOW_SCALE
+  blur *= SHADOW_SCALE
   light = distance * LIGHT_SHADOW_DISTANCE
   return [
       ft.BoxShadow(
@@ -277,49 +282,76 @@ def neo_icon_button(icon, tooltip=None, on_click=None, accent=False, size=44):
 # ---------------------------------------------------------
 # Sidebar navigation item
 # ---------------------------------------------------------
+# The sidebar is a maroon rail (same in light and dark mode). Items are cream
+# on maroon; the active one is a cream tile with maroon ink.
+RAIL_COLOR = "#801414"
+RAIL_INK = "#F3ECE3"
+RAIL_ACTIVE_BG = "#F3ECE3"
+RAIL_ACTIVE_INK = "#801414"
+RAIL_HOVER = "#26FFFFFF"   # faint light tint under the mouse (15%)
+_nav_active = set()
+
+
 def neo_nav_item(title, icon, on_click):
   item = ft.Container(
       content=ft.Row(
           [
-              ft.Icon(icon, color=NAV_ICON, size=20),
+              ft.Icon(icon, color=RAIL_INK, size=20),
               ft.Text(
                   title,
                   size=15,
                   weight=ft.FontWeight.W_500,
-                  color=TEXT_PRIMARY,
+                  color=RAIL_INK,
+                  no_wrap=True,
               ),
           ],
           alignment=ft.MainAxisAlignment.START,
           spacing=12,
       ),
       padding=ft.Padding.symmetric(vertical=12, horizontal=15),
-      border_radius=12,
+      border_radius=13,
       ink=True,
       on_click=on_click,
   )
-  make_raised(item, 5, 10)
+
+  def on_hover(e):
+    if id(item) in _nav_active:
+      return
+    item.bgcolor = RAIL_HOVER if _is_hover(e) else None
+    _safe_update(item)
+
+  item.on_hover = on_hover
   add_press_effect(item)
   return hand_cursor(item)
 
 
 def set_nav_active(item, active):
-  """Active items look pressed in; inactive ones stick out."""
+  """The active item is a cream tile; the others sit flat on the rail."""
   icon, text = inner_content(item).controls
+  item.gradient = None
+  item.border = None
   if active:
-    make_inset(item)
-    icon.color = PRESSED_TEXT
-    text.color = PRESSED_TEXT
+    _nav_active.add(id(item))
+    item.bgcolor = RAIL_ACTIVE_BG
+    item.shadow = [ft.BoxShadow(blur_radius=10, spread_radius=0,
+                                color="#40000000", offset=ft.Offset(0, 4))]
+    icon.color = RAIL_ACTIVE_INK
+    text.color = RAIL_ACTIVE_INK
+    text.weight = ft.FontWeight.W_700
   else:
-    make_raised(item, 5, 10)
-    icon.color = NAV_ICON
-    text.color = TEXT_PRIMARY
+    _nav_active.discard(id(item))
+    item.bgcolor = None
+    item.shadow = None
+    icon.color = RAIL_INK
+    text.color = RAIL_INK
+    text.weight = ft.FontWeight.W_500
 
 
 # ---------------------------------------------------------
 # Header bar
 # ---------------------------------------------------------
 HEADER_COLOR = BASE  # the header sits on the page color
-HEADER_TEXT = "#821515"      # the "AlgoLens" wordmark (dark mode recolors it)
+HEADER_TEXT = "#801414"      # the "AlgoLens" wordmark (dark mode recolors it)
 HEADER_SUBTEXT = TEXT_MUTED
 
 
@@ -382,6 +414,9 @@ def neo_header(title, subtitle, logo, on_logo_click, logo_size=56):
 # ---------------------------------------------------------
 # Inputs
 # ---------------------------------------------------------
+# main.py puts the "open the help card" function here, for the "?" buttons.
+HELP = {"open": None}
+
 # Which text box has the keyboard focus (None = nobody is typing). The
 # keyboard shortcuts in main.py are ignored while someone is typing.
 _typing = {"field": None}
@@ -481,7 +516,118 @@ def neo_text_field(hint, width=170, on_submit=None):
   box = ft.Container(content=field, border_radius=12)
   make_inset(box)
   _field_boxes[id(field)] = box
+  _marquees.append({"field": field, "box": box, "hint": hint})
   return box, field
+
+
+# ---------------------------------------------------------
+# Scrolling hint: a placeholder too long for its box slides slowly to show
+# its end, pauses, then slides back (only the text moves; the box keeps its
+# size). It hides while you type or once the box has a value.
+# start_marquees(page) runs it; boxes made later join in automatically.
+# ---------------------------------------------------------
+_marquees = []
+MARQUEE_SPEED = 30        # pixels per second while sliding
+MARQUEE_HOLD_START = 1.8  # seconds to rest at the start of the text
+MARQUEE_HOLD_END = 1.2    # seconds to rest at the end
+_NARROW = set(" ,.;:'!|()[]ilj1")
+TEXT_WIDTH_FIX = 1.1      # scales the width guess (raise if a hint is cut)
+
+
+def _text_width(text, size):
+  """Rough width of text in pixels. Measured against the app: the real
+  text runs about 10% wider than the per-letter guesses below."""
+  total = 0.0
+  for ch in text:
+    if ch in _NARROW:
+      total += 0.33
+    elif ch.isupper() or ch in "mwMW=+":
+      total += 0.72
+    else:
+      total += 0.58
+  return total * size * TEXT_WIDTH_FIX
+
+
+def _setup_marquee(m):
+  """Swap the field's own hint for a sliding one, if it doesn't fit."""
+  m["ready"] = True
+  field, box = m["field"], m["box"]
+  pad = field.content_padding
+  left = getattr(pad, "left", 14) or 0
+  right = getattr(pad, "right", 14) or 0
+  size = getattr(field.hint_style, "size", None) or 13
+  room = (field.width or 170) - left - right
+  text_w = _text_width(m["hint"], size)
+  if text_w <= room + 4:        # a few pixels over: still readable
+    return                      # it fits: keep the normal hint
+  label = ft.Container(
+      content=ft.Text(m["hint"], size=size, color=TEXT_MUTED, no_wrap=True),
+      width=text_w,
+      offset=ft.Offset(0, 0),
+  )
+  layer = ft.Container(
+      # A row that can scroll lets the text be wider than the box without
+      # an overflow error; the box clips it.
+      content=ft.Row([label], scroll=ft.ScrollMode.HIDDEN, spacing=0,
+                     vertical_alignment=ft.CrossAxisAlignment.CENTER),
+      left=left, top=0, bottom=0, width=room,
+      alignment=ft.Alignment(-1, 0),
+      clip_behavior=ft.ClipBehavior.HARD_EDGE,
+  )
+  field.hint_text = None
+  # The sliding text sits UNDER the (see-through) field, so clicks still
+  # go to the field.
+  box.content = ft.Stack([layer, field])
+  m.update(label=label, layer=layer, shift=(text_w - room) / text_w,
+           ms=int(max(700, min(4000, (text_w - room) / MARQUEE_SPEED * 1000))))
+  _safe_update(box)
+
+
+def _sync_marquee(m):
+  """Hide the sliding hint while typing or once there is a value."""
+  field, layer = m["field"], m["layer"]
+  show = not getattr(field, "value", None) and _typing["field"] != id(field)
+  if getattr(layer, "visible", True) != show:
+    layer.visible = show
+    _safe_update(layer)
+
+
+async def _marquee_wait(seconds):
+  import asyncio
+  steps = max(1, int(seconds / 0.2))
+  for _ in range(steps):
+    for m in _marquees:
+      if not m.get("ready"):
+        _setup_marquee(m)
+      if m.get("layer") is not None:
+        _sync_marquee(m)
+    await asyncio.sleep(seconds / steps)
+
+
+async def _marquee_loop():
+  while True:
+    await _marquee_wait(MARQUEE_HOLD_START)
+    moving = [m for m in _marquees if m.get("label") is not None]
+    if not moving:
+      await _marquee_wait(1.0)
+      continue
+    for to_end in (True, False):
+      for m in moving:
+        label = m["label"]
+        label.animate_offset = ft.Animation(m["ms"],
+                                            ft.AnimationCurve.EASE_IN_OUT)
+        label.offset = ft.Offset(-m["shift"] if to_end else 0, 0)
+        _safe_update(label)
+      await _marquee_wait(max(m["ms"] for m in moving) / 1000
+                          + (MARQUEE_HOLD_END if to_end else 0))
+
+
+def start_marquees(page):
+  """Start the sliding hints (call once, after the app is on the page)."""
+  try:
+    page.run_task(_marquee_loop)
+  except Exception:
+    pass  # no background tasks here: hints just stay cut off
 
 
 # ---------------------------------------------------------
@@ -569,27 +715,38 @@ def neo_slider(min_value, max_value, value, width=170, on_change=None):
 def neo_chip_group(options, selected=None, on_change=None):
   """A row of selectable chips (used for the algorithm picker).
   Returns (row, get_value)."""
-  state = {"value": selected or options[0]}
+  state = {"value": selected or options[0], "style": "chips"}
   chips = {}
 
   def refresh():
+    segmented = state["style"] == "segmented"
     for name, chip in chips.items():
       label = inner_content(chip)
-      if name == state["value"]:
+      on = name == state["value"]
+      if segmented:
+        # one sunken track; the chosen option is a raised tile inside it
+        if on:
+          make_raised(chip, 3, 7)
+        else:
+          chip.gradient = None
+          chip.border = None
+          chip.shadow = None
+          chip.bgcolor = None
+      elif on:
         make_inset(chip)
-        label.color = PRESSED_TEXT
-        label.weight = ft.FontWeight.W_700
       else:
         make_raised(chip, 4, 8)
-        label.color = TEXT_PRIMARY
-        label.weight = ft.FontWeight.W_500
+      label.color = PRESSED_TEXT if on else TEXT_PRIMARY
+      label.weight = ft.FontWeight.W_700 if on else ft.FontWeight.W_500
 
   def make_click(name):
     def handler(e):
       state["value"] = name
       refresh()
       for chip in chips.values():
-        chip.update()
+        # Safe even when the row isn't on screen yet (e.g. main.py
+        # re-selecting the saved choice while a page is being built).
+        _safe_update(chip)
       if on_change:
         on_change(name)
 
@@ -611,7 +768,33 @@ def neo_chip_group(options, selected=None, on_change=None):
   row = ft.Row(
       list(chips.values()), wrap=True, spacing=12, run_spacing=12
   )
+  _chip_groups[id(row)] = (state, refresh, chips)
   return row, lambda: state["value"]
+
+
+_chip_groups = {}
+
+
+def segmented(row, small=False):
+  """Turn a chip row into a segmented switcher: a sunken track with the
+  chosen option raised inside it. Returns the track (place it instead of
+  the row). small=True for a compact one (the code card's languages)."""
+  state, refresh, chips = _chip_groups[id(row)]
+  state["style"] = "segmented"
+  for chip in chips.values():
+    inner = inner_content(chip)
+    inner.size = 12 if small else 12.5
+    box = chip.content.content   # hand_cursor's inner box holds the padding
+    box.padding = ft.Padding.symmetric(vertical=5 if small else 7,
+                                       horizontal=10 if small else 14)
+  refresh()
+  row.wrap = False
+  row.tight = True   # hug the options instead of stretching across
+  row.spacing = 2 if small else 4
+  track = ft.Container(content=row, padding=4,
+                       border_radius=24)
+  make_inset(track)
+  return track
 
 
 # ---------------------------------------------------------
@@ -639,16 +822,37 @@ def build_view(
   """
   handles = {}
 
+  # The "?" next to the title opens the help card (main.py sets HELP).
+  def on_help(e):
+    if HELP.get("open"):
+      HELP["open"]()
+
+  help_btn = neo_icon_button(
+      _icon("QUESTION_MARK_ROUNDED", "HELP_OUTLINE"),
+      "Help & shortcuts  (?)", on_click=on_help, size=34,
+  )
+  inner_content(help_btn).size = 18
+  handles["help_button"] = help_btn
+
   items = [
-      ft.Column(
+      ft.Row(
           [
-              ft.Text(
-                  title, size=24, weight=ft.FontWeight.BOLD,
-                  color=TEXT_PRIMARY,
+              ft.Column(
+                  [
+                      ft.Text(
+                          title, size=24, weight=ft.FontWeight.BOLD,
+                          color=TEXT_PRIMARY,
+                      ),
+                      ft.Text(subtitle, size=14, color=TEXT_MUTED),
+                  ],
+                  spacing=4,
+                  tight=True,
               ),
-              ft.Text(subtitle, size=14, color=TEXT_MUTED),
+              help_btn,
           ],
-          spacing=4,
+          spacing=14,
+          tight=True,
+          vertical_alignment=ft.CrossAxisAlignment.CENTER,
       ),
       ft.Divider(height=10, color=DIVIDER),
   ]
@@ -659,11 +863,13 @@ def build_view(
         algorithms, on_change=on_algorithm_change
     )
     handles["get_algorithm"] = get_algorithm
+    handles["algo_row"] = algo_row  # main.py remembers the choice
     items.append(algo_row)
 
   # Input + action buttons
   if actions:
     value_box, value_field = neo_text_field(input_hint, width=190)
+    handles["value_box"] = value_box
     handles["value_field"] = value_field
     buttons = {}
     controls = [value_box]
@@ -735,6 +941,7 @@ def build_view(
         "reset": reset,
     }
     handles["speed_slider"] = speed_slider
+    handles["speed_box"] = speed_box
     items.append(
         neo_card(
             ft.Row(
@@ -756,3 +963,184 @@ def build_view(
     )
 
   return ft.Column(items, spacing=16, expand=True), handles
+
+# ---------------------------------------------------------
+# Floating Dock layout for the topic pages
+# ---------------------------------------------------------
+#   top bar (main.py):  [pill]      [algorithm switcher]           [?]
+#   stage (sunken):     Title  legend .............  extras | code card
+#                       drawing                              | code
+#                                                            | step message
+#   dock (floating):    [ inputs  actions | reset pause ] (PLAY) [ step | speed ]
+PLAY_SIZE = 58          # the big Play button in the dock
+DOCK_BUTTON = 38        # the other round buttons in the dock
+DOCK_SLIDER_WIDTH = 90   # the sliders in the dock (Speed, Size, Nodes…)
+
+
+def compact_button(btn, label=None):
+  """Make a neo_button an icon-only round button (its text moves into the
+  tooltip). Keeps its click handler."""
+  box = btn.content.content          # hand_cursor's inner box
+  row = box.content
+  if len(row.controls) > 1:
+    text = row.controls[-1]
+    text.visible = False
+    label = label or text.value
+  btn.width = btn.height = DOCK_BUTTON
+  btn.border_radius = DOCK_BUTTON / 2
+  box.padding = None
+  box.alignment = ft.Alignment(0, 0)
+  tip = btn.tooltip
+  btn.tooltip = f"{label}: {tip}" if label and tip else (label or tip)
+  return btn
+
+
+def _rule():
+  return ft.Container(
+      content=ft.VerticalDivider(width=1, thickness=1, color=DIVIDER),
+      height=30,
+  )
+
+
+def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
+              status, actions, link_width, header_extras=(), sliders=(),
+              compact=(), subheader=None):
+  """Arrange a topic page in the Floating Dock layout.
+
+  handles        the page's handles (from build_view)
+  title          the stage title text (handles["set_title"] changes it)
+  legend         the legend row
+  code_box, splitter, lang_row   the code panel parts
+  status         the step message control (from make_status)
+  actions        controls for the left of the dock (inputs, buttons)
+  link_width(c)  keeps control c as wide as the code box (code.follow)
+  header_extras  controls at the right of the stage header
+  subheader      an optional row under the title (e.g. From / To)
+  sliders        (label, slider_box) pairs for the right of the dock
+  compact        buttons to show as round icons
+  Returns the page column. Sets handles["dock_center"] (the algorithm
+  switcher, shown in main.py's top bar)."""
+  for btn in compact:
+    compact_button(btn)
+
+  # ---- stage
+  title_text = ft.Text(title, size=23, weight=ft.FontWeight.BOLD,
+                       color=TEXT_PRIMARY, no_wrap=True)
+
+  def set_title(text):
+    title_text.value = text
+    _safe_update(title_text)
+
+  handles["set_title"] = set_title
+  # The legend sits right after the title on every page. (Sorting's legend
+  # comes from build_view, which right-aligns it across the full width;
+  # that pushed it onto its own line.)
+  if isinstance(legend, ft.Row):
+    legend.tight = True
+    legend.alignment = ft.MainAxisAlignment.START
+    # (Never set legend.expand here, not even to False: Flet treats any
+    # value as "stretch", and stretching inside the wrapping header row
+    # breaks the whole stage. It shows as a grey box.)
+  header = ft.Row(
+      [
+          ft.Row([title_text, legend], spacing=18, wrap=True, expand=True,
+                 vertical_alignment=ft.CrossAxisAlignment.CENTER),
+          *header_extras,
+      ],
+      spacing=14,
+      vertical_alignment=ft.CrossAxisAlignment.CENTER,
+  )
+  viz = handles["viz_area"]
+  viz.gradient = None          # the stage itself is the sunken surface
+  viz.border = None
+  viz.bgcolor = None
+  viz.padding = 0
+  # STRETCH: the drawing area spans the stage's full width, so drawings
+  # that center themselves (Stacks, Queues) end up in the middle.
+  left = ft.Column([header] + ([subheader] if subheader else []) + [viz],
+                   spacing=14, expand=True,
+                   horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+
+  code_head = ft.Row(
+      [
+          ft.Icon(_icon("CODE_ROUNDED", "CODE"), size=18, color=PRESSED_TEXT),
+          ft.Text("Code", size=14, weight=ft.FontWeight.BOLD,
+                  color=TEXT_PRIMARY),
+          ft.Container(expand=True),
+          segmented(lang_row, small=True),
+      ],
+      spacing=8,
+      vertical_alignment=ft.CrossAxisAlignment.CENTER,
+  )
+  head_cell = ft.Container(content=code_head)
+  status_card = ft.Container(content=status, padding=12, border_radius=14)
+  make_raised(status_card, 4, 8)
+  link_width(head_cell)
+  link_width(status_card)
+  code_card = ft.Container(
+      content=ft.Column([head_cell, code_box, status_card], spacing=12),
+      padding=14,
+      border_radius=22,
+  )
+  make_raised(code_card, 7, 16)
+  code_box.expand = True
+  stage = ft.Container(
+      content=ft.Row([left, splitter, code_card], spacing=0,
+                     vertical_alignment=ft.CrossAxisAlignment.STRETCH),
+      padding=ft.Padding.only(left=24, top=18, right=18, bottom=18),
+      border_radius=28,
+      expand=True,
+  )
+  make_inset(stage)
+
+  # ---- dock
+  pb = handles["playback"]
+  play = pb["play"]
+  play.width = play.height = PLAY_SIZE
+  play.border_radius = PLAY_SIZE / 2
+  play.border = ft.Border.all(4, BASE)     # sits in the dock like a socket
+  inner_content(play).size = 28
+  play.shadow = raised_shadow(5, 12)
+  for key in ("reset", "pause", "step"):   # smaller round buttons
+    btn = pb[key]
+    btn.width = btn.height = DOCK_BUTTON
+    btn.border_radius = DOCK_BUTTON / 2
+    inner_content(btn).size = 18
+  for control in actions:                  # slimmer text boxes in the dock
+    field = getattr(control, "content", None)
+    if isinstance(field, ft.TextField):
+      field.content_padding = ft.Padding.symmetric(horizontal=12, vertical=7)
+      field.text_size = 13
+  handles["speed_slider"].width = DOCK_SLIDER_WIDTH
+  right_items = [pb["step"], _rule(),
+                 ft.Text("Speed", size=12, color=TEXT_MUTED),
+                 handles["speed_box"]]
+  for label, box in sliders:
+    right_items += [ft.Text(label, size=12, color=TEXT_MUTED), box]
+
+  def pill(items):
+    box = ft.Container(
+        content=ft.Row(items, spacing=8, tight=True,
+                       vertical_alignment=ft.CrossAxisAlignment.CENTER),
+        padding=ft.Padding.symmetric(horizontal=12, vertical=6),
+        border_radius=28,
+    )
+    make_raised(box, 5, 12)
+    return box
+
+  left_pill = pill(list(actions) + [_rule(), pb["reset"], pb["pause"]])
+  right_pill = pill(right_items)
+  dock = ft.Container(
+      # wrap: on a narrow window (or with the sidebar pinned open) the
+      # right pill moves under the left one instead of being cut off.
+      content=ft.Row([left_pill, play, right_pill], spacing=12,
+                     wrap=True, run_spacing=10,
+                     alignment=ft.MainAxisAlignment.CENTER,
+                     vertical_alignment=ft.CrossAxisAlignment.CENTER),
+      padding=ft.Padding.only(bottom=6),   # room for the dock's shadow
+  )
+
+  # ---- top bar part: the algorithm switcher
+  if "algo_row" in handles:
+    handles["dock_center"] = segmented(handles["algo_row"])
+  return ft.Column([stage, dock], spacing=20, expand=True)

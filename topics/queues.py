@@ -361,57 +361,32 @@ def build(page):
       spacing=18,
       wrap=True,
   )
-  title_row = ft.Row(
-      [title_block, legend_row],
-      alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-      vertical_alignment=ft.CrossAxisAlignment.CENTER,
-  )
-
   lang_row, _get_language = neo_chip_group(
       logic.LANGUAGE_NAMES, selected=st["lang"], on_change=on_language
   )
   handles["lang_row"] = lang_row  # main.py remembers the language
-  lang_cell = ft.Container(content=lang_row)
-  code.follow(lang_cell)
-  handles["value_field"].width = 190
-  actions_row.expand = True
-  top_row = ft.Row(
-      [actions_row, lang_cell],
-      spacing=16,
-      vertical_alignment=ft.CrossAxisAlignment.START,
-  )
-
   viz.alignment = None
   viz.content = drawing
-  middle_row = ft.Row(
-      [viz, code.splitter, code.box],
-      expand=True,
-      spacing=0,
-      vertical_alignment=ft.CrossAxisAlignment.STRETCH,
-  )
-  view.controls[:4] = [title_row, divider, top_row, middle_row]
-
-  # Playback bar: status text in the middle, then Speed and Capacity.
-  playback_row = view.controls[-1].content
-  for i, control in enumerate(playback_row.controls):
-    if (getattr(control, "expand", None) is True
-        and getattr(control, "content", None) is None):
-      playback_row.controls[i] = ft.Container(
-          content=status, expand=True,
-          padding=ft.Padding.symmetric(horizontal=12),
-      )
-      break
-  handles["speed_slider"].width = 120
+  handles["value_field"].width = 170
   cap_box, cap_slider = neo_slider(1, logic.MAX_CAPACITY,
-                                   logic.DEFAULT_CAPACITY, width=120,
+                                   logic.DEFAULT_CAPACITY, width=neo_ui.DOCK_SLIDER_WIDTH,
                                    on_change=on_capacity)
   cap_slider.divisions = logic.MAX_CAPACITY - 1
   handles["capacity_slider"] = cap_slider
-  playback_row.controls.extend(
-      [ft.Text("Capacity", size=13, color=neo_ui.TEXT_MUTED), cap_box]
+  buttons = handles["buttons"]
+  # Floating Dock layout (see neo_ui.dock_page).
+  view = neo_ui.dock_page(
+      handles, title="Queue", legend=legend_row,
+      code_box=code.box, splitter=code.splitter, lang_row=lang_row,
+      status=status, link_width=code.follow,
+      actions=[handles["value_box"], buttons["Enqueue"], buttons["Dequeue"],
+               buttons["Peek"], buttons["Clear"]],
+      sliders=[("Capacity", cap_box)],
+      # Enqueue / Dequeue / Peek keep their labels (like Stacks);
+      # Clear is icon-only.
+      compact=[buttons["Clear"]],
   )
 
-  buttons = handles["buttons"]
   buttons["Enqueue"].on_click = on_enqueue
   handles["value_field"].on_submit = on_enqueue  # Enter = Enqueue
   handles["is_running"] = lambda: st["running"]

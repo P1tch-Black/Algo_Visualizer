@@ -28,7 +28,7 @@ APP_ABOUT = (
 COURSE = "DSA Final Project"
 BUILT_WITH = "Python  ·  Flet"
 
-CARD_ICON_COLOR = "#821515"  # same as the Home cards (dark mode recolors it)
+CARD_ICON_COLOR = "#801414"  # same as the Home cards (dark mode recolors it)
 SHADOW_ROOM = 22  # space around the cards so their shadows aren't cut off
 
 

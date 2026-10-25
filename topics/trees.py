@@ -376,6 +376,7 @@ def build(page):
   def on_order(name):
     clear_run()
     st["order"] = name
+    handles["set_title"](f"{name} Traversal")
     render_code()
     say(f"Ready. Press Play to run the {name.lower()} traversal.")
     paint()
@@ -408,56 +409,29 @@ def build(page):
       spacing=18,
       wrap=True,
   )
-  title_row = ft.Row(
-      [title_block, legend_row],
-      alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-      vertical_alignment=ft.CrossAxisAlignment.CENTER,
-  )
-
   lang_row, _get_language = neo_chip_group(
       LANGUAGE_NAMES, selected=st["lang"], on_change=on_language
   )
   handles["lang_row"] = lang_row  # main.py remembers the language
-  lang_cell = ft.Container(content=lang_row)
-  code.follow(lang_cell)
-  handles["value_field"].width = 150
-  top_row = ft.Row(
-      [ft.Column([order_row, actions_row], spacing=12, expand=True),
-       lang_cell],
-      spacing=16,
-      vertical_alignment=ft.CrossAxisAlignment.START,
-  )
-
   viz.alignment = None
   viz.content = drawing
-  middle_row = ft.Row(
-      [viz, code.splitter, code.box],
-      expand=True,
-      spacing=0,
-      vertical_alignment=ft.CrossAxisAlignment.STRETCH,
-  )
-  view.controls[:5] = [title_row, divider, top_row, middle_row]
-
-  # Playback bar: status text in the middle, then Speed and Nodes.
-  playback_row = view.controls[-1].content
-  for i, control in enumerate(playback_row.controls):
-    if (getattr(control, "expand", None) is True
-        and getattr(control, "content", None) is None):
-      playback_row.controls[i] = ft.Container(
-          content=status, expand=True,
-          padding=ft.Padding.symmetric(horizontal=12),
-      )
-      break
-  handles["speed_slider"].width = 120
-  nodes_box, nodes_slider = neo_slider(1, 15, DEFAULT_NODES, width=120,
+  handles["value_field"].width = 150
+  nodes_box, nodes_slider = neo_slider(1, 15, DEFAULT_NODES, width=neo_ui.DOCK_SLIDER_WIDTH,
                                        on_change=on_nodes)
   nodes_slider.divisions = 14
   handles["nodes_slider"] = nodes_slider
-  playback_row.controls.extend(
-      [ft.Text("Nodes", size=13, color=neo_ui.TEXT_MUTED), nodes_box]
+  buttons = handles["buttons"]
+  # Floating Dock layout (see neo_ui.dock_page).
+  view = neo_ui.dock_page(
+      handles, title=f"{st['order']} Traversal", legend=legend_row,
+      code_box=code.box, splitter=code.splitter, lang_row=lang_row,
+      status=status, link_width=code.follow,
+      actions=[handles["value_box"], buttons["Insert"], buttons["Random"],
+               buttons["Clear"]],
+      sliders=[("Nodes", nodes_box)],
+      compact=[buttons["Random"], buttons["Clear"]],
   )
 
-  buttons = handles["buttons"]
   buttons["Insert"].on_click = on_insert
   handles["value_field"].on_submit = on_insert  # Enter = Insert
   handles["is_running"] = lambda: st["running"]

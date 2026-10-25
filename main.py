@@ -13,7 +13,7 @@ from about_page import build_about, build_help_overlay
 from home_page import build_home
 from topics import TOPICS
 import neo_ui
-from theme import apply_theme, build_theme_switch, match_theme
+from theme import apply_theme, match_theme
 from neo_ui import (
     BASE,
     DIVIDER,
@@ -21,7 +21,6 @@ from neo_ui import (
     TEXT_PRIMARY,
     ACCENT,
     neo_card,
-    neo_header,
     neo_icon_button,
     neo_nav_item,
     raised_shadow,
@@ -49,9 +48,20 @@ LOGO_FILE_DARK = None
 # Sidebar animation settings
 # ---------------------------------------------------------
 SLIDE_MS = 500        # main panel sliding right to make room (slow = bigger)
-SPROUT_MS = 150       # sidebar rising out of the background
+SPROUT_MS = 150       # (old) sidebar rising out of the background
+DROP_MS = 380         # the maroon sidebar sliding out from behind the logo
 SIDEBAR_WIDTH = 250   # width of the full sidebar card (icons + labels)
-RAIL_WIDTH = 90       # width of the icons-only sidebar shown on hover
+RAIL_WIDTH = 76       # width of the icons-only maroon rail
+PILL_HEIGHT = 50      # the logo + topic name pill on topic pages
+PILL_GAP = 22         # space under the pill
+PILL_LOGO = 38        # the logo circle in the pill
+PILL_INSET = 6        # space between the pill's edge and its logo circle
+# How far down the pill sits: centered on the top bar's line, like the
+# algorithm switcher and the theme / help pill.
+PILL_TOP = PILL_GAP / 2
+LOGO_SHADOW_ON_RAIL = "#59000000"  # 35% black: the logo's shadow over the red rail
+# The pill's left edge, chosen so its logo sits centered over the rail.
+PILL_LEFT = RAIL_WIDTH / 2 - (PILL_INSET + PILL_LOGO / 2)
 SIDEBAR_GAP = 20      # gap between the sidebar and the main panel
 
 # Page transition: the old page fades out, the new one fades in while
@@ -61,7 +71,6 @@ PAGE_FADE_IN_MS = 240
 PAGE_SLIDE = 0.015    # how far the new page slides (fraction of its height)
 HOVER_OPEN_DELAY = 0.12   # seconds the mouse must rest on the logo to open
 HOVER_CLOSE_DELAY = 0.40  # grace period before closing after the mouse leaves
-HEADER_BUTTON_GAP = 12    # space between the theme switch and the help button
 
 
 # ---------------------------------------------------------
@@ -171,9 +180,9 @@ TITLE_BAR_BORDER = "#DED4C6"  # thin window outline
 TITLE_BAR_DARK = False        # True if the bar is dark (makes the buttons white)
 
 # For a maroon bar instead, use:
-# TITLE_BAR_COLOR = "#821515"
+# TITLE_BAR_COLOR = "#801414"
 # TITLE_BAR_TEXT = "#FAF7F2"
-# TITLE_BAR_BORDER = "#821515"
+# TITLE_BAR_BORDER = "#801414"
 # TITLE_BAR_DARK = True
 
 
@@ -284,7 +293,19 @@ def main(page: ft.Page):
   page.vertical_alignment = ft.MainAxisAlignment.CENTER
   page.horizontal_alignment = ft.CrossAxisAlignment.CENTER
   page.bgcolor = BASE
-  page.padding = ft.Padding.only(left=20, top=15, right=20, bottom=20)
+  page.padding = ft.Padding.only(left=22, top=20, right=26, bottom=20)
+  # The number bubble above a slider while you drag it: cream text on the
+  # maroon bubble, so it reads well in light AND dark mode.
+  try:
+    slider_look = ft.SliderTheme(
+        value_indicator_color=neo_ui.RAIL_COLOR,
+        value_indicator_text_style=ft.TextStyle(
+            color=neo_ui.RAIL_INK, weight=ft.FontWeight.BOLD),
+    )
+    page.theme = ft.Theme(slider_theme=slider_look)
+    page.dark_theme = ft.Theme(slider_theme=slider_look)
+  except Exception:
+    pass  # older Flet without slider themes: keep the default bubble
 
   w_width = 1150
   w_height = 750
@@ -336,19 +357,23 @@ def main(page: ft.Page):
 
       slider.on_change_end = on_speed_done
 
-    lang_row = h.get("lang_row")
-    if lang_row is not None:
-      for chip in lang_row.controls:
+    # The algorithm chips (Sorting, Linked List, Trees, Dijkstra's) and the
+    # code language chips: remember each click, and re-select the saved one.
+    for key, row_name in (("algo", "algo_row"), ("lang", "lang_row")):
+      chip_row = h.get(row_name)
+      if chip_row is None:
+        continue
+      for chip in chip_row.controls:
         label = getattr(neo_ui.inner_content(chip), "value", None)
 
-        def remember(e, original=chip.on_click, label=label):
+        def remember(e, original=chip.on_click, label=label, key=key):
           original(e)
-          page_settings(view_name)["lang"] = label
+          page_settings(view_name)[key] = label
           save_settings(settings)
 
         chip.on_click = remember
-      wanted = saved.get("lang")
-      for chip in lang_row.controls:
+      wanted = saved.get(key)
+      for chip in chip_row.controls:
         if wanted and getattr(neo_ui.inner_content(chip), "value",
                               None) == wanted:
           chip.on_click(None)  # selects it, like a click
@@ -361,7 +386,9 @@ def main(page: ft.Page):
       return
     topic = topics_by_name[view_name]
     views[view_name], handles_by_view[view_name] = topic.build(page)
-    match_theme([views[view_name]])
+    h = handles_by_view[view_name]
+    match_theme([views[view_name]] + [c for c in (h.get("dock_center"),
+                                                  h.get("help_button")) if c])
     if current["shown"]:
       restore_page(view_name)
     else:
@@ -411,9 +438,31 @@ def main(page: ft.Page):
     current["view"] = view_name
     current["token"] += 1
     settings["view"] = view_name
+    if view_name in topics_by_name:
+      settings["last_topic"] = view_name   # for Home's Continue card
+    if view_name == "Home":
+      refresh_home()
+      match_theme([views["Home"]])  # the refreshed card follows dark mode
     if current["shown"]:
       save_settings(settings)
     neo_ui.stop_typing()  # the text box on the old page no longer has focus
+    if view_name in topics_by_name:
+      pill_title.value = view_name
+      if not pill_state["tucked"]:
+        pill.width = pill_full_width()
+        pill_spacer.width = PILL_LEFT + pill.width
+      h = handles_by_view.get(view_name) or {}
+      top_center.content = h.get("dock_center")
+    mode = "home" if view_name in HOME_LIKE else "topic"
+    if not current["shown"]:
+      place_for_mode(mode)   # before the window shows: no animation
+      if mode == "home":
+        topic_bar.visible = False
+      else:
+        rail_holder.visible = False
+        pill_glow(True)
+    elif mode != sb["mode"]:
+      page.run_task(change_mode, mode, current["token"])
     if not current["shown"] or PAGE_FADE_OUT_MS <= 0:
       show_now(view_name)  # first page, before the window is shown
       if current["shown"]:
@@ -421,7 +470,55 @@ def main(page: ft.Page):
       return
     page.run_task(transition, view_name, current["token"])
 
-  nav_col = ft.Column(spacing=12, expand=True)  # fills the sidebar's height
+  # ======================================================================
+  # Sidebar (the maroon rail) and the topic pill
+  # ----------------------------------------------------------------------
+  #   Home / About : the rail is docked on the left, icons only, with the
+  #                  logo as its top tile. Click the logo to show labels.
+  #   Topic pages  : the rail folds up and a raised pill (logo + topic name)
+  #                  appears top-left. Hover the pill: the rail drops down
+  #                  over the page. Click it: the rail stays (with labels).
+  # ======================================================================
+  HOME_LIKE = ("Home", "About")
+
+  # Two copies of the logo: the rail's top tile and the pill's circle.
+  logo_file = find_logo_file()
+
+  def make_logo(size):
+    if logo_file:
+      return ft.Image(src=logo_file, width=size, height=size)
+    return ft.Icon(ft.Icons.MENU_ROUNDED, color="#801414", size=size * 0.6)
+
+  rail_logo = make_logo(40)
+  pill_logo = make_logo(28)
+
+  async def logo_click(e):
+    await on_logo_click(e)
+
+  async def logo_hover(e):
+    await on_logo_hover(e)
+
+  async def name_hover(e):
+    await on_name_hover(e)
+
+  # The rail's top tile: a cream square holding the logo.
+  logo_tile = ft.Container(
+      content=rail_logo,
+      width=50,
+      height=50,
+      border_radius=14,
+      bgcolor=neo_ui.RAIL_ACTIVE_BG,
+      alignment=ft.Alignment(0, 0),
+      tooltip="Show / hide labels",
+      on_click=logo_click,
+  )
+  neo_ui.hand_cursor(logo_tile)
+
+  nav_col = ft.Column(
+      [],   # the round logo (the pill's) crowns the rail on every page
+      spacing=10,
+      expand=True,
+  )
   nav_entries = (
       [("Home", ft.Icons.HOME_ROUNDED)]
       + [(n, icon) for n, (icon, _) in VIEW_CONFIG.items()]
@@ -440,46 +537,210 @@ def main(page: ft.Page):
       nav_col.controls.append(ft.Container(expand=True))
     nav_col.controls.append(item)
 
-  # The sidebar card starts "flat": invisible, shadowless and slightly small.
-  # Its width comes from the slot it sits in (slot width minus the gap).
-  sidebar = neo_card(nav_col, padding=20)
-  sidebar.opacity = 0
-  sidebar.scale = 0.96
-  sidebar.shadow = flat_shadow()
-  sidebar.animate = ft.Animation(SPROUT_MS, ft.AnimationCurve.EASE_OUT)
-  sidebar.animate_opacity = ft.Animation(SPROUT_MS, ft.AnimationCurve.EASE_OUT)
-  sidebar.animate_scale = ft.Animation(SPROUT_MS, ft.AnimationCurve.EASE_OUT)
+  # Dark mode button, at the very bottom of the sidebar.
+  theme_state = {"dark": False}
 
-  # The slot starts at width 0. Growing it pushes the main panel to the right
-  # (the main panel is set to expand, so it shrinks to make space).
-  sidebar_slot = ft.Container(
-      content=sidebar,
-      width=0,
-      padding=ft.Padding.only(right=SIDEBAR_GAP),
+  def on_theme_item(e):
+    set_dark_mode(not theme_state["dark"])
+
+  theme_item = neo_nav_item("Dark mode", ft.Icons.DARK_MODE_ROUNDED,
+                            on_theme_item)
+  nav_col.controls.append(theme_item)
+  # Every sidebar entry whose label fades in and out (pages + dark mode).
+  rail_items = dict(nav_items)
+  rail_items["Dark mode"] = theme_item
+
+  def rail_label(item):
+    return neo_ui.inner_content(item).controls[1]
+
+  def rail_shadow():
+    """The rail's neomorphic shadow: dark below-right, and the light
+    highlight only to the left (not above, where the logo sits)."""
+    dark, light = raised_shadow(6, 12)
+    light.offset = ft.Offset(light.offset.x, 0)
+    return [dark, light]
+
+  def fold(open_):
+    """Open, or folded up to nothing at its top edge."""
+    return ft.Scale(scale_x=1, scale_y=1 if open_ else 0,
+                    alignment=ft.Alignment(0, -1))
+
+  # The rail's buttons; they fade in once the rail has grown.
+  rail_card = ft.Container(
+      content=nav_col,
+      padding=ft.Padding.symmetric(vertical=13, horizontal=13),
+      expand=True,
+      opacity=1,
+      animate_opacity=ft.Animation(DROP_MS, ft.AnimationCurve.EASE_IN),
+  )
+  # The rail itself: maroon, rounded, raised. It floats over the page (a
+  # Stack layer); a spacer of its width beside the page keeps it docked.
+  # On topic pages it closes into a circle hidden exactly behind the pill's
+  # logo, and opens by growing out of that circle (size, position and
+  # corners all animate together), so it comes out of the logo's border.
+  rail_holder = ft.Container(
+      content=rail_card,
+      left=0, top=0, bottom=0,
+      width=RAIL_WIDTH,
+      bgcolor=neo_ui.RAIL_COLOR,
+      border_radius=24,
+      shadow=rail_shadow(),   # raised out of the page, neomorphic
+      clip_behavior=ft.ClipBehavior.ANTI_ALIAS,  # rounded, never square
+      animate=ft.Animation(SLIDE_MS, ft.AnimationCurve.EASE_OUT_CUBIC),
+      animate_position=ft.Animation(SLIDE_MS,
+                                    ft.AnimationCurve.EASE_OUT_CUBIC),
+  )
+  left_slot = ft.Container(
+      width=RAIL_WIDTH + SIDEBAR_GAP,
       animate=ft.Animation(SLIDE_MS, ft.AnimationCurve.EASE_IN_OUT),
+  )
+
+  # ------------------------------------------------------------ topic pill
+  # The pill is a small stack: the topic name underneath, the logo circle on
+  # top. When the rail opens, the name slides left behind the logo and the
+  # pill shrinks to just the logo; when the rail folds away it slides back.
+  # Hovering the LOGO opens the rail (it stays put while the pill shrinks);
+  # clicking anywhere on the pill keeps the rail open.
+  pill_logo_circle = ft.Container(
+      content=pill_logo,
+      width=PILL_LOGO,
+      height=PILL_LOGO,
+      border_radius=PILL_LOGO / 2,
+      alignment=ft.Alignment(0, 0),
+      left=PILL_INSET,
+      top=(PILL_HEIGHT - PILL_LOGO) / 2,
+      tooltip="Menu  (click: show / hide labels)",
+      on_hover=logo_hover,
+  )
+  neo_ui.make_raised(pill_logo_circle, 3, 6)   # the logo sticks out of the pill
+  pill_title = ft.Text("", size=15, weight=ft.FontWeight.BOLD,
+                       color=TEXT_PRIMARY, no_wrap=True)
+  pill_text = ft.Container(
+      content=ft.Row(
+          [
+              pill_title,
+              ft.Icon(getattr(ft.Icons, "KEYBOARD_ARROW_DOWN_ROUNDED",
+                              ft.Icons.MENU_ROUNDED),
+                      size=18, color=neo_ui.TEXT_MUTED),
+          ],
+          spacing=6,
+          tight=True,
+          vertical_alignment=ft.CrossAxisAlignment.CENTER,
+      ),
+      left=PILL_INSET + PILL_LOGO + 12,
+      top=0,
+      bottom=0,
+      alignment=ft.Alignment(-1, 0),
+      offset=ft.Offset(0, 0),
+      opacity=1,
+      animate_offset=ft.Animation(SLIDE_MS, ft.AnimationCurve.EASE_IN_OUT),
+      animate_opacity=ft.Animation(SLIDE_MS, ft.AnimationCurve.EASE_IN_OUT),
+      on_hover=name_hover,   # hovering the name opens the FULL sidebar
+  )
+  pill = ft.Container(
+      content=ft.Stack([pill_text, pill_logo_circle]),  # logo drawn on top
+      width=PILL_HEIGHT,
+      height=PILL_HEIGHT,
+      border_radius=PILL_HEIGHT / 2,
+      clip_behavior=ft.ClipBehavior.HARD_EDGE,  # the name hides inside
+      on_click=logo_click,
+      animate=ft.Animation(SLIDE_MS, ft.AnimationCurve.EASE_IN_OUT),
+  )
+  neo_ui.make_raised(pill, 6, 12)
+  neo_ui.hand_cursor(pill)
+  pill_state = {"tucked": False}
+
+  def pill_full_width():
+    """Logo + gap + name + arrow (the name's width is estimated)."""
+    name = pill_title.value or ""
+    return round(PILL_INSET + PILL_LOGO + 12 + 9.2 * len(name) + 6 + 18 + 16)
+
+  def tuck_pill(tucked):
+    """Slide the name behind the logo (True) or back out (False)."""
+    pill_state["tucked"] = tucked
+    pill.width = PILL_HEIGHT if tucked else pill_full_width()
+    pill_spacer.width = PILL_LEFT + pill.width
+    pill_text.offset = ft.Offset(-1.3 if tucked else 0, 0)
+    pill_text.opacity = 0 if tucked else 1
+
+  def pill_glow(on):
+    """The pill's neomorphic look, on the cream page (on=True) or over the
+    red rail (on=False). The page's shadow colors are light beige, which
+    reads as a glow on red, so over the rail the pill's cream background
+    fades away (no cream ring around the logo) and the logo keeps only a
+    soft, truly dark shadow."""
+    if on:
+      pill.bgcolor = neo_ui.BASE
+      pill.shadow = raised_shadow(6, 12)
+      pill_logo_circle.shadow = raised_shadow(3, 6)
+    else:
+      pill.bgcolor = ft.Colors.TRANSPARENT
+      pill.shadow = None
+      pill_logo_circle.shadow = [ft.BoxShadow(
+          blur_radius=8, spread_radius=0, color=LOGO_SHADOW_ON_RAIL,
+          offset=ft.Offset(0, 3))]
+  # The page's algorithm switcher goes in the middle of the top bar and
+  # its "?" on the right (set in set_view for each topic page).
+  top_center = ft.Container(expand=True, alignment=ft.Alignment(0, 0))
+
+  # Right of the top bar: a raised pill with the theme button and "?".
+  def top_button(icon, tooltip, on_click):
+    btn = ft.Container(
+        content=ft.Icon(icon, size=18, color=TEXT_PRIMARY),
+        width=38, height=38, border_radius=19,
+        alignment=ft.Alignment(0, 0),
+        tooltip=tooltip, on_click=on_click, ink=True,
+    )
+    neo_ui.add_press_effect(btn)
+    return neo_ui.hand_cursor(btn)
+
+  top_theme_btn = top_button(ft.Icons.DARK_MODE_ROUNDED, "Dark mode",
+                             lambda e: set_dark_mode(not theme_state["dark"]))
+  top_help_btn = top_button(
+      getattr(ft.Icons, "QUESTION_MARK_ROUNDED", ft.Icons.HELP_OUTLINE),
+      "Help & shortcuts  (?)", lambda e: hooks["help"]())
+  top_right = ft.Container(
+      content=ft.Row([top_theme_btn, top_help_btn], spacing=4, tight=True),
+      height=PILL_HEIGHT,
+      padding=ft.Padding.symmetric(horizontal=7),
+      border_radius=PILL_HEIGHT / 2,
+  )
+  neo_ui.make_raised(top_right, 6, 12)
+  # The pill floats ABOVE the rail (its own top layer), so the rail can
+  # slide out from behind the logo. Its left edge centers the logo over the
+  # rail. The top bar keeps an empty spacer of the pill's size.
+  pill_layer = ft.Container(
+      content=pill,
+      left=PILL_LEFT,
+      top=PILL_TOP,
+      visible=False,
+      opacity=0,
+      animate_opacity=ft.Animation(SLIDE_MS, ft.AnimationCurve.EASE_OUT),
+  )
+  pill_spacer = ft.Container(
+      width=PILL_LEFT + PILL_HEIGHT,
+      height=PILL_HEIGHT,
+      animate=ft.Animation(SLIDE_MS, ft.AnimationCurve.EASE_IN_OUT),
+  )
+  topic_bar = ft.Container(
+      content=ft.Row([pill_spacer, top_center, top_right],
+                     vertical_alignment=ft.CrossAxisAlignment.CENTER),
+      height=0,
+      opacity=0,
+      visible=False,
+      animate=ft.Animation(SLIDE_MS, ft.AnimationCurve.EASE_IN_OUT),
+      animate_opacity=ft.Animation(SLIDE_MS, ft.AnimationCurve.EASE_OUT),
   )
 
   main_panel = neo_card(content_area, padding=25, expand=True)
 
-  # Landing page: shown first, and opened by the "Home" sidebar button.
-  views["Home"] = build_home(VIEW_CONFIG, set_view)
-  views["About"] = build_about()
-  # Open the page you were on last time (Home on the first launch).
-  start_view = settings.get("view")
-  if start_view not in views and start_view not in topics_by_name:
-    start_view = "Home"
-  set_view(start_view)
-
-  # Sidebar behavior:
-  #   hover the logo  -> a slim sidebar with only icons appears
-  #   click the logo  -> it expands to the full sidebar and stays open (pinned)
-  #   click it again  -> it closes
-  #   leave the logo  -> the slim sidebar closes (a pinned one stays)
-  # Levels: CLOSED (hidden) < RAIL (icons only) < FULL (icons + labels)
+  # ------------------------------------------------------- rail behaviour
+  # Levels: CLOSED (folded up) < RAIL (icons only) < FULL (icons + labels)
   CLOSED, RAIL, FULL = 0, 1, 2
   sb = {
-      "level": CLOSED,      # what is currently on screen
-      "want": CLOSED,       # what we want to be on screen
+      "mode": "home",       # "home" (docked rail) or "topic" (pill)
+      "level": RAIL,        # what is currently on screen
+      "want": RAIL,         # what we want to be on screen
       "running": False,     # an animation is in progress
       "pinned": False,      # opened by a click, so it ignores mouse-leave
       "over_logo": False,
@@ -488,12 +749,15 @@ def main(page: ft.Page):
       "token": 0,           # cancels pending open/close timers
   }
 
-  # Labels start hidden because the sidebar starts out icons-only.
-  # (Each icon gets a tooltip with its name while the labels are hidden.)
-  for nav_name, nav_item in nav_items.items():
-    label = neo_ui.inner_content(nav_item).controls[1]
+  def base_level():
+    """Where the rail rests: docked on Home, folded away on topics."""
+    return RAIL if sb["mode"] == "home" else CLOSED
+
+  # Labels start hidden because the rail starts out icons-only.
+  for nav_item in rail_items.values():
+    label = rail_label(nav_item)
     label.visible = False
-    nav_item.tooltip = nav_name
+    nav_item.tooltip = label.value
     try:
       label.opacity = 0
       label.animate_opacity = ft.Animation(180, ft.AnimationCurve.EASE_OUT)
@@ -508,46 +772,74 @@ def main(page: ft.Page):
     page.update()
     await asyncio.sleep(seconds)
 
+  def faders():
+    return [rail_label(item) for item in rail_items.values()]
+
   async def show_labels():
-    for nav_name, nav_item in nav_items.items():
-      label = neo_ui.inner_content(nav_item).controls[1]
-      label.visible = True
+    for nav_item in rail_items.values():
       nav_item.tooltip = None
+    for label in faders():
+      label.visible = True
       try:
         label.opacity = 0
       except Exception:
         pass
     await step(0.03)
-    for nav_item in nav_items.values():
+    for label in faders():
       try:
-        neo_ui.inner_content(nav_item).controls[1].opacity = 1
+        label.opacity = 1
       except Exception:
         pass
     await step(0.18)
 
   async def hide_labels():
-    for nav_item in nav_items.values():
+    for label in faders():
       try:
-        neo_ui.inner_content(nav_item).controls[1].opacity = 0
+        label.opacity = 0
       except Exception:
         pass
     await step(0.18)
-    for nav_name, nav_item in nav_items.items():
-      neo_ui.inner_content(nav_item).controls[1].visible = False
-      nav_item.tooltip = nav_name
+    for label in faders():
+      label.visible = False
+    for nav_item in rail_items.values():
+      nav_item.tooltip = rail_label(nav_item).value
     await step(0)
 
-  async def flatten_and_close():
-    sidebar.opacity = 0
-    sidebar.scale = 0.96
-    sidebar.shadow = flat_shadow()
-    await step(SPROUT_MS / 1000)
-    sidebar_slot.width = 0
-    await step(SLIDE_MS / 1000)
+  def stack_height():
+    """Height of the app area (the window minus the page padding)."""
+    h = getattr(page, "height", None)
+    if not isinstance(h, (int, float)) or h <= 0:
+      h = (getattr(page.window, "height", None) or 750) - 40
+    return h - 40   # page padding: 20 top + 20 bottom
+
+  def drop(open_):
+    """Grow the rail out of the logo (True) or shrink it back into it
+    (False). Closed, it is a circle exactly the logo's size, right behind
+    the logo, so it seems to come out of the logo's border."""
+    if open_:
+      rail_holder.left = 0
+      rail_holder.top = 0
+      rail_holder.bottom = 0
+      rail_holder.width = (SIDEBAR_WIDTH if sb.get("level") == FULL
+                           else RAIL_WIDTH)
+      rail_holder.border_radius = 24
+    else:
+      top = PILL_TOP + (PILL_HEIGHT - PILL_LOGO) / 2   # right behind the logo
+      rail_holder.left = PILL_LEFT + PILL_INSET
+      rail_holder.top = top
+      rail_holder.bottom = max(0, stack_height() - top - PILL_LOGO)
+      rail_holder.width = PILL_LOGO
+      rail_holder.border_radius = PILL_LOGO / 2
+    rail_card.opacity = 1 if open_ else 0
+
+  def widen(full):
+    # The rail is docked: the page moves over to make room (on Home and on
+    # topic pages alike), so the drawing resizes instead of being covered.
+    rail_holder.width = SIDEBAR_WIDTH if full else RAIL_WIDTH
+    left_slot.width = rail_holder.width + SIDEBAR_GAP
 
   async def sync_sidebar():
-    """Moves one level at a time until the sidebar matches sb["want"]. If the
-    wish changes mid-animation, the loop picks it up when the step finishes."""
+    """Moves one level at a time until the rail matches sb["want"]."""
     if sb["running"]:
       return
     sb["running"] = True
@@ -556,66 +848,145 @@ def main(page: ft.Page):
         level, want = sb["level"], sb["want"]
         if want > level:
           if level == CLOSED:
-            # closed -> icons only: panel slides, then the sidebar sprouts
-            sidebar_slot.width = RAIL_WIDTH + SIDEBAR_GAP
-            await step(SLIDE_MS / 1000)
-            sidebar.opacity = 1
-            sidebar.scale = 1
-            sidebar.shadow = raised_shadow(6, 12)
-            await step(SPROUT_MS / 1000)
+            # A folded rail is hidden so it can't block clicks on the page.
+            pill_glow(False)         # no halo once red is behind the logo
+            rail_holder.visible = True
+            await step(0)
+            drop(True)               # grows out of the logo...
+            left_slot.width = RAIL_WIDTH + SIDEBAR_GAP   # ...the page moves
+            tuck_pill(True)          # ...and the name slides behind the logo
+            await step(max(DROP_MS, SLIDE_MS) / 1000)
             sb["level"] = RAIL
           else:
-            # icons only -> full: sidebar widens, then labels fade in
-            sidebar_slot.width = SIDEBAR_WIDTH + SIDEBAR_GAP
+            widen(True)
             await step(SLIDE_MS / 1000)
             await show_labels()
             sb["level"] = FULL
         else:
           if level == FULL:
             await hide_labels()
-            if want == CLOSED:
-              await flatten_and_close()
-              sb["level"] = CLOSED
-            else:
-              sidebar_slot.width = RAIL_WIDTH + SIDEBAR_GAP
-              await step(SLIDE_MS / 1000)
-              sb["level"] = RAIL
+            widen(False)
+            await step(SLIDE_MS / 1000)
+            sb["level"] = RAIL
           else:
-            await flatten_and_close()
+            drop(False)              # folds back up into the logo
+            left_slot.width = 0      # the page takes the space back
+            tuck_pill(False)         # the name slides back out
+            await step(max(DROP_MS, SLIDE_MS) / 1000)
+            rail_holder.visible = False
+            pill_glow(True)          # the rail is gone: highlight back
+            page.update()
             sb["level"] = CLOSED
+    finally:
+      sb["running"] = False
+
+  def place_for_mode(mode):
+    """Sets everything for Home ("home") or a topic page ("topic") at once;
+    the animations on each control make it a smooth change."""
+    sb["mode"] = mode
+    home = mode == "home"
+    topic_bar.visible = True
+    topic_bar.height = 0 if home else PILL_HEIGHT + PILL_GAP
+    topic_bar.opacity = 0 if home else 1
+    # The rail always starts at the very top, its top part behind the round
+    # logo, so its icons start below the logo. The logo is the same on every
+    # page and never moves: on Home the pill is tucked (just the logo, on the
+    # docked rail); on topics the name slides out of it.
+    rail_holder.top = 0
+    rail_card.padding = ft.Padding.only(left=13, right=13, bottom=13,
+                                        top=PILL_TOP + PILL_HEIGHT + 14)
+    pill_layer.visible = True
+    pill_layer.opacity = 1
+    rail_holder.width = RAIL_WIDTH
+    left_slot.width = RAIL_WIDTH + SIDEBAR_GAP if home else 0
+    # Home: the page sits on a raised card. Topics: no card; the page's own
+    # sunken stage and floating dock are the surfaces.
+    main_panel.padding = 25 if home else 0
+    main_panel.shadow = raised_shadow(6, 12) if home else None
+    logo_tile.visible = False  # the old square tile; the round logo replaces it
+    tuck_pill(home)    # Home: just the logo; topics: the name slides out
+    pill_glow(False)   # over the rail (or while it shrinks into the logo)
+    # Set the new level BEFORE sizing the rail: a rail that was open with
+    # labels must come back as icons only (not stay wide over the page).
+    sb["level"] = sb["want"] = RAIL if home else CLOSED
+    drop(home)
+
+  async def change_mode(mode, token):
+    # wait for any rail animation, then fold/unfold with the page change
+    while sb["running"]:
+      await asyncio.sleep(0.03)
+    if token != current["token"]:
+      return
+    sb["running"] = True
+    try:
+      sb["pinned"] = False
+      outside_catcher.visible = False
+      sb["token"] += 1
+      if sb["level"] == FULL:
+        await hide_labels()
+      if mode == "home" and not rail_holder.visible:
+        rail_holder.visible = True   # show it folded, then unfold it
+        await step(0)
+      place_for_mode(mode)
+      await step(max(SLIDE_MS, DROP_MS) / 1000)
+      if mode == "home":
+        topic_bar.visible = False   # fully collapsed: take it out of the way
+      else:
+        rail_holder.visible = False  # folded away: don't block the page
+        pill_glow(True)
+      page.update()
     finally:
       sb["running"] = False
 
   def is_hovering():
     return sb["over_logo"] or sb["over_sidebar"]
 
-  async def open_after_delay():
+  async def open_after_delay(target=RAIL):
+    """Logo hover opens the icons (RAIL); name hover opens labels (FULL)."""
     sb["token"] += 1
     token = sb["token"]
     await asyncio.sleep(HOVER_OPEN_DELAY)
     if token == sb["token"] and is_hovering() and not sb["suppress"]:
-      if sb["want"] == CLOSED:  # never shrink a pinned, full sidebar
-        sb["want"] = RAIL
+      if sb["want"] < target:
+        sb["want"] = target
       await sync_sidebar()
 
   async def close_after_delay():
     sb["token"] += 1
     token = sb["token"]
     await asyncio.sleep(HOVER_CLOSE_DELAY)
+    # Let an opening rail finish first: the name slides away under the
+    # mouse while the rail is still growing toward it, so only decide once
+    # the rail has reached its size (moving onto it cancels the close).
+    while sb["running"] and token == sb["token"]:
+      await asyncio.sleep(0.03)
     if token == sb["token"] and not is_hovering() and not sb["pinned"]:
-      sb["want"] = CLOSED
+      sb["want"] = base_level()
       await sync_sidebar()
 
   async def on_logo_hover(e):
     sb["over_logo"] = _is_hover(e)
     if sb["over_logo"]:
-      await open_after_delay()
+      # Topics: the rail drops out of the logo, then extends to its full
+      # size with labels (same two-step animation as before). Home: the
+      # rail is already docked as icons; a click shows the labels.
+      await open_after_delay(FULL if sb["mode"] == "topic" else RAIL)
     else:
       sb["suppress"] = False
       await close_after_delay()
 
+  async def on_name_hover(e):
+    # Only the visible name counts (on Home it is tucked behind the logo).
+    hovering = _is_hover(e) and not pill_state["tucked"]
+    sb["over_logo"] = hovering
+    if hovering:
+      await open_after_delay(FULL)
+    elif not _is_hover(e):
+      sb["suppress"] = False
+      await close_after_delay()
+
   async def on_sidebar_hover(e):
-    # Staying over the sidebar keeps it open, so you can reach its buttons.
+    # Staying over the rail keeps it open, so you can reach its buttons.
     sb["over_sidebar"] = _is_hover(e)
     if sb["over_sidebar"]:
       sb["token"] += 1  # cancels a pending close
@@ -627,88 +998,135 @@ def main(page: ft.Page):
     if sb["pinned"]:
       sb["pinned"] = False
       sb["suppress"] = True  # the mouse is still on the logo: don't reopen
-      sb["want"] = CLOSED
+      sb["want"] = base_level()
     else:
       sb["pinned"] = True
       sb["want"] = FULL
+    outside_catcher.visible = sb["pinned"]
     await sync_sidebar()
 
-  sidebar_slot.on_hover = on_sidebar_hover
+  rail_holder.on_hover = on_sidebar_hover
 
-  # Use default logo if one is found; otherwise fall back to a menu icon.
-  logo_file = find_logo_file()
-  if logo_file:
-    logo = ft.Image(src=logo_file, width=64, height=64)
-  else:
-    logo = ft.Icon(ft.Icons.MENU_ROUNDED, color="#FAF7F2", size=26)
+  # Click outside a pinned sidebar: it folds back (icons on Home, closed on
+  # topics). An invisible layer covers the page, under the sidebar and the
+  # logo, only while the sidebar is pinned. That first click just closes
+  # the sidebar; it doesn't also press whatever was under the mouse.
+  async def on_outside_click(e):
+    outside_catcher.visible = False
+    if not sb["pinned"]:
+      page.update()
+      return
+    sb["pinned"] = False
+    sb["token"] += 1
+    sb["want"] = base_level()
+    await sync_sidebar()
 
-  header, logo_btn = neo_header(
-      "AlgoLens",   # wordmark next to the logo
-      "",
-      logo,
-      on_logo_click,
+  outside_catcher = ft.Container(
+      content=None,
+      left=0, top=0, right=0, bottom=0,   # covers the whole app
+      bgcolor="#01000000",   # almost fully see-through, but still clickable
+      visible=False,
+      on_click=on_outside_click,
   )
-  logo_btn.on_hover = on_logo_hover
-  logo_btn.tooltip = "Hover to peek at the menu, click to open it"
 
-  # Dark mode switch on the right side of the header.
+  # ------------------------------------------------------------- pages
+  hooks = {"help": lambda: None}   # filled in once the help card exists
+
+  def recent_topic():
+    """(topic, "Bubble · Python") for Home's Continue card, or None."""
+    topic = settings.get("last_topic")
+    if topic not in topics_by_name:
+      return None
+    saved = settings["pages"].get(topic, {})
+    algo = saved.get("algo")
+    if not algo:   # not changed yet: the page's first (default) choice
+      choices = getattr(topics_by_name[topic], "CONFIG", {}).get("algorithms")
+      algo = choices[0] if choices else None
+    lang = saved.get("lang") or "Python"   # every page starts on Python
+    detail = " · ".join(x for x in (algo, lang) if x)
+    return topic, detail
+
+  views["Home"], refresh_home = build_home(
+      VIEW_CONFIG, set_view,
+      on_help=lambda: hooks["help"](),
+      get_recent=recent_topic,
+  )
+  views["About"] = build_about()
+  # Open the page you were on last time (Home on the first launch).
+  start_view = settings.get("view")
+  if start_view not in views and start_view not in topics_by_name:
+    start_view = "Home"
+  set_view(start_view)
+
+  def top_bar_parts():
+    """Each page's switcher and "?" (only one page's are on screen)."""
+    parts = []
+    for h in handles_by_view.values():
+      parts += [c for c in (h.get("dock_center"), h.get("help_button")) if c]
+    return parts
+
   def on_theme_toggle(dark):
     apply_theme(
         "dark" if dark else "light",
         page,
-        [root, help_overlay] + list(views.values()),
+        [root, help_overlay] + list(views.values()) + top_bar_parts(),
     )
     set_title_bar_theme(dark)
     settings["dark"] = dark
     save_settings(settings)
-    if LOGO_FILE_DARK and logo_file and isinstance(logo, ft.Image):
-      logo.src = LOGO_FILE_DARK if dark else logo_file
-      logo.update()
+    if LOGO_FILE_DARK and logo_file:
+      for img in (rail_logo, pill_logo):
+        if isinstance(img, ft.Image):
+          img.src = LOGO_FILE_DARK if dark else logo_file
+      page.update()
 
-  theme_switch, set_theme_switch = build_theme_switch(on_theme_toggle)
+  def set_dark_mode(dark):
+    """The sidebar's moon/sun button: switches the theme and its own look."""
+    theme_state["dark"] = dark
+    icon, label = neo_ui.inner_content(theme_item).controls
+    neo_ui._set_icon(icon, ft.Icons.LIGHT_MODE_ROUNDED if dark
+                     else ft.Icons.DARK_MODE_ROUNDED)
+    label.value = "Light mode" if dark else "Dark mode"
+    if not label.visible:
+      theme_item.tooltip = label.value
+    # the same button in the topic pages' top bar
+    neo_ui._set_icon(neo_ui.inner_content(top_theme_btn),
+                     ft.Icons.LIGHT_MODE_ROUNDED if dark
+                     else ft.Icons.DARK_MODE_ROUNDED)
+    top_theme_btn.tooltip = label.value
+    on_theme_toggle(dark)
 
-  # Help card (opened by the ? button, the ? key or F1).
+  # Help card (opened by the ? buttons, the ? key or F1).
   help_overlay, show_help, hide_help, help_open = build_help_overlay()
+  hooks["help"] = lambda: page.run_task(show_help)  # Home's Shortcuts button
+  neo_ui.HELP["open"] = hooks["help"]                # the topics' "?" buttons
 
-  async def on_help_click(e):
-    await show_help()
-
-  help_button = neo_icon_button(
-      getattr(ft.Icons, "QUESTION_MARK_ROUNDED", ft.Icons.HELP_OUTLINE),
-      "Help & shortcuts  (?)", on_click=on_help_click, size=36,
-  )
-  # Right side of the header: theme switch, then help (HEADER_BUTTON_GAP
-  # apart).
-  header.content.controls.append(ft.Container(expand=True))
-  header.content.controls.append(ft.Row(
-      [theme_switch, help_button],
-      spacing=HEADER_BUTTON_GAP,
-      tight=True,
-      vertical_alignment=ft.CrossAxisAlignment.CENTER,
-  ))
-
-  root = ft.Column(
+  # The page: [spacer | pill bar over the main panel], with the rail floating
+  # on top at the left.
+  base = ft.Column(
       [
-          header,
+          topic_bar,   # full width, so the pill stays put as the page moves
           ft.Row(
-              [sidebar_slot, main_panel],
+              [left_slot, main_panel],
               expand=True,
-              spacing=0,  # the gap now lives inside the slot
+              spacing=0,
               vertical_alignment=ft.CrossAxisAlignment.STRETCH,
           ),
       ],
+      spacing=0,
       expand=True,
-      spacing=20,
       horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
   )
+  root = ft.Stack([base, outside_catcher, rail_holder, pill_layer],
+                  expand=True)
   page.overlay.append(help_overlay)
   page.add(root)
   current["shown"] = True
+  neo_ui.start_marquees(page)   # long placeholders slide to show their end
 
   # Saved settings that need the window on screen.
   if settings.get("dark"):
-    set_theme_switch(True)
-    on_theme_toggle(True)
+    set_dark_mode(True)
   for view_name in waiting_restore:
     restore_page(view_name)
   waiting_restore.clear()

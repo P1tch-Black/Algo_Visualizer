@@ -78,6 +78,24 @@ POINTER_WIDTH = 20
 NODE_WIDTH = {"single": 78, "double": 100, "circular": 78}
 LINK_WIDTH = {"next": 30, "both": 30, "end": 64, "start": 64, "wrap": 118}
 
+# Drawing size. A short list is drawn 10% larger than the sizes above;
+# as nodes are added it shrinks gradually, by 10% at most (back to the
+# sizes above), so a long list still fits.
+SCALE_LARGEST = 1.1      # up to FULL_SIZE_NODES nodes
+SCALE_SMALLEST = 1.0     # from SMALLEST_NODES nodes on (10% smaller)
+FULL_SIZE_NODES = 8
+SMALLEST_NODES = 16
+
+
+def scale_for(n):
+  """How big to draw a list of n nodes (1.1 down to 1.0)."""
+  if n <= FULL_SIZE_NODES:
+    return SCALE_LARGEST
+  if n >= SMALLEST_NODES:
+    return SCALE_SMALLEST
+  t = (n - FULL_SIZE_NODES) / (SMALLEST_NODES - FULL_SIZE_NODES)
+  return SCALE_LARGEST + (SCALE_SMALLEST - SCALE_LARGEST) * t
+
 
 def _icon(name, fallback="ARROW_FORWARD_ROUNDED"):
   """An icon by name, falling back if this Flet version doesn't have it."""
@@ -90,7 +108,7 @@ def build(page):
       lst=logic.build_list("single", logic.random_values(logic.DEFAULT_NODES)),
       count=logic.DEFAULT_NODES, by="By data",
       gen=None, running=False, token=0,
-      method="", ranges={}, marks={}, shape=None, boxes=[],
+      method="", ranges={}, marks={}, shape=None, boxes=[], scale=1.0,
   )
   handles = {}
 
@@ -116,20 +134,24 @@ def build(page):
       code.clear()
 
   # ---------------------------------------------------------------- drawing
+  def z(size):
+    """A size scaled for the current list (see scale_for)."""
+    return round(size * st["scale"], 1)
+
   def label(text, align, width):
     return ft.Container(
         width=width,
-        height=LABEL_HEIGHT,
+        height=z(LABEL_HEIGHT),
         alignment=align,
-        content=ft.Text(text, size=11, weight=ft.FontWeight.BOLD,
+        content=ft.Text(text, size=z(11), weight=ft.FontWeight.BOLD,
                         color=neo_ui.PRESSED_TEXT) if text else None,
     )
 
   def pointer_cell():
     return ft.Container(
-        width=POINTER_WIDTH,
+        width=z(POINTER_WIDTH),
         alignment=ft.Alignment(0, 0),
-        content=ft.Container(width=7, height=7, border_radius=4,
+        content=ft.Container(width=z(7), height=z(7), border_radius=z(4),
                              bgcolor=NODE_TEXT),
     )
 
@@ -139,7 +161,7 @@ def build(page):
   def node_view(i, value, n):
     doubly = st["mode"] == "double"
     data_cell = ft.Container(
-        content=ft.Text(logic.shorten(value), size=15,
+        content=ft.Text(logic.shorten(value), size=z(15),
                         weight=ft.FontWeight.BOLD, color=NODE_TEXT,
                         no_wrap=True),
         expand=True,
@@ -152,22 +174,22 @@ def build(page):
     box = ft.Container(
         content=ft.Row(cells, spacing=0,
                        vertical_alignment=ft.CrossAxisAlignment.STRETCH),
-        width=NODE_WIDTH[st["mode"]],
-        height=NODE_HEIGHT,
+        width=z(NODE_WIDTH[st["mode"]]),
+        height=z(NODE_HEIGHT),
         bgcolor=ROLE_COLORS[None],
-        border_radius=8,
+        border_radius=z(8),
         border=ft.Border.all(2 if i == 0 else 1.5, NODE_EDGE),
     )
     is_tail = st["mode"] in ("double", "circular") and i == n - 1
-    width = NODE_WIDTH[st["mode"]]
+    width = z(NODE_WIDTH[st["mode"]])
     column = ft.Column(
         [
             label("HEAD" if i == 0 else "", ft.Alignment(0, 1), width),
             ft.Container(
                 width=width,
-                height=INDEX_HEIGHT,
+                height=z(INDEX_HEIGHT),
                 alignment=ft.Alignment(0, 0),
-                content=ft.Text(f"[{i}]", size=11, color=neo_ui.TEXT_MUTED),
+                content=ft.Text(f"[{i}]", size=z(11), color=neo_ui.TEXT_MUTED),
             ),
             box,
             label("TAIL" if is_tail else "", ft.Alignment(0, -1), width),
@@ -184,10 +206,10 @@ def build(page):
     muted = neo_ui.TEXT_MUTED
 
     def arrow(name):
-      return ft.Icon(_icon(name), size=22, color=muted)
+      return ft.Icon(_icon(name), size=z(22), color=muted)
 
     def none_text():
-      return ft.Text("None", size=12, italic=True, color=muted)
+      return ft.Text("None", size=z(12), italic=True, color=muted)
 
     if kind == "next":
       middle = arrow("ARROW_FORWARD_ROUNDED")
@@ -202,31 +224,56 @@ def build(page):
     else:  # "wrap": circular tail points back to the head
       middle = ft.Row(
           [arrow("ARROW_FORWARD_ROUNDED"),
-           ft.Text("back to HEAD", size=11, italic=True,
+           ft.Text("back to HEAD", size=z(11), italic=True,
                    weight=ft.FontWeight.BOLD, color=neo_ui.PRESSED_TEXT)],
           spacing=2, tight=True)
-    width = LINK_WIDTH[kind]
+    width = z(LINK_WIDTH[kind])
     return ft.Column(
         [
-            ft.Container(width=width, height=LABEL_HEIGHT + INDEX_HEIGHT),
-            ft.Container(width=width, height=NODE_HEIGHT,
+            ft.Container(width=width, height=z(LABEL_HEIGHT) + z(INDEX_HEIGHT)),
+            ft.Container(width=width, height=z(NODE_HEIGHT),
                          alignment=ft.Alignment(0, 0), content=middle),
-            ft.Container(width=width, height=LABEL_HEIGHT),
+            ft.Container(width=width, height=z(LABEL_HEIGHT)),
         ],
         spacing=0,
         tight=True,
         width=width,
     )
 
-  nodes_holder = ft.Column([], scroll=ft.ScrollMode.AUTO, expand=True,
+  # The drawing is centered in the stage. Flet ignores centering on a
+  # column that scrolls, so the column only scrolls (and starts at the top)
+  # when the list is too tall to fit; see fits_in_stage().
+  nodes_holder = ft.Column([], expand=True,
+                           alignment=ft.MainAxisAlignment.CENTER,
                            horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
   list_text = ft.Text("", size=12, color=neo_ui.TEXT_MUTED,
                       font_family=CODE_FONT)
+
+  def fits_in_stage(item_widths):
+    """Estimate whether the wrapped drawing fits the stage's height.
+    The stage is the window minus the side padding and the code card (in
+    width), and minus the top bar, title and dock (in height)."""
+    win_w = getattr(page, "width", None) or getattr(page.window, "width", None) or 1150
+    win_h = getattr(page, "height", None) or getattr(page.window, "height", None) or 750
+    code_w = code.box.width if isinstance(getattr(code.box, "width", None),
+                                          (int, float)) else CODE_PANEL_WIDTH
+    room_w = max(200, win_w - 100 - code_w - 40)
+    room_h = win_h - 360
+    rows, used = 1, 0
+    for w in item_widths:
+      if used and used + z(4) + w > room_w:
+        rows, used = rows + 1, w
+      else:
+        used += (z(4) if used else 0) + w
+    row_h = z(LABEL_HEIGHT) * 2 + z(INDEX_HEIGHT) + z(NODE_HEIGHT)
+    return rows * row_h + (rows - 1) * z(14) <= room_h * 0.9
 
   def rebuild_nodes(values):
     n = len(values)
     st["boxes"] = []
     if n == 0:
+      nodes_holder.scroll = None
+      nodes_holder.alignment = ft.MainAxisAlignment.CENTER
       nodes_holder.controls = [ft.Container(
           content=ft.Text("The list is empty (head = None)", size=15,
                           italic=True, color=neo_ui.TEXT_MUTED),
@@ -234,6 +281,7 @@ def build(page):
           padding=40,
       )]
       return
+    st["scale"] = scale_for(n)
     mode = st["mode"]
     items = []
     if mode == "double":
@@ -245,8 +293,12 @@ def build(page):
       if i < n - 1:
         items.append(link_view("both" if mode == "double" else "next"))
     items.append(link_view("wrap" if mode == "circular" else "end"))
+    fits = fits_in_stage([c.width for c in items])
+    nodes_holder.scroll = None if fits else ft.ScrollMode.AUTO
+    nodes_holder.alignment = (ft.MainAxisAlignment.CENTER if fits
+                              else ft.MainAxisAlignment.START)
     nodes_holder.controls = [ft.Row(
-        items, wrap=True, spacing=4, run_spacing=14,
+        items, wrap=True, spacing=z(4), run_spacing=z(14),
         alignment=ft.MainAxisAlignment.CENTER,
         vertical_alignment=ft.CrossAxisAlignment.START,
     )]
@@ -454,6 +506,7 @@ def build(page):
     cancel()
     values = st["lst"].to_list()
     st["type"] = name
+    handles["set_title"](f"{name} Linked List")
     st["mode"] = logic.TYPES[name][0]
     st["lst"] = logic.build_list(st["mode"], values)
     st["marks"] = {}
@@ -495,88 +548,49 @@ def build(page):
       spacing=18,
       wrap=True,
   )
-  title_row = ft.Row(
-      [title_block, legend_row],
-      alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-      vertical_alignment=ft.CrossAxisAlignment.CENTER,
-  )
-
   # Inputs: Data (from build_view) + Position, and the "by" switch.
-  value_box = actions_row.controls[0]
-  handles["value_field"].width = 120
-  position_box, position_field = neo_text_field("Position", width=110,
+  handles["value_field"].width = 96
+  position_box, position_field = neo_text_field("Position", width=84,
                                                 on_submit=on_insert)
   handles["position_field"] = position_field
   buttons = handles["buttons"]
   by_row, _get_by = neo_chip_group(["By data", "By position"],
                                    selected=st["by"], on_change=on_by)
-
-  first_row = ft.Row(
-      type_row.controls + [ft.Container(width=8), buttons["Random"]],
-      wrap=True, spacing=12, run_spacing=12,
+  by_switch = ft.Row(
+      [ft.Text("Delete / Search", size=12, color=neo_ui.TEXT_MUTED),
+       neo_ui.segmented(by_row, small=True)],
+      spacing=8, tight=True,
       vertical_alignment=ft.CrossAxisAlignment.CENTER,
   )
-  second_row = ft.Row(
-      [
-          value_box, position_box,
-          buttons["Insert"], buttons["Delete"], buttons["Search"],
-          ft.Container(width=4),
-          ft.Text("Delete / Search", size=12, color=neo_ui.TEXT_MUTED),
-      ] + by_row.controls,
-      wrap=True, spacing=12, run_spacing=12,
-      vertical_alignment=ft.CrossAxisAlignment.CENTER,
-  )
-
-  # Language chips sit above the code box and keep its width.
   lang_row, _get_language = neo_chip_group(
       logic.LANGUAGE_NAMES, selected=st["lang"], on_change=on_language
   )
   handles["lang_row"] = lang_row  # main.py remembers the language
-  lang_cell = ft.Container(content=lang_row)
-  code.follow(lang_cell)
-
-  top_row = ft.Row(
-      [
-          ft.Column([first_row, second_row], spacing=12, expand=True),
-          lang_cell,
-      ],
-      spacing=16,
-      vertical_alignment=ft.CrossAxisAlignment.START,
-  )
-
-  # Drawing | divider | code box, stretched to the same height.
   viz.alignment = None
   viz.content = ft.Column(
-      [ft.Container(content=nodes_holder, expand=True), list_text],
+      [ft.Container(content=nodes_holder, expand=True,
+                    alignment=ft.Alignment(0, 0)),   # centered in the stage
+       list_text],
       spacing=10,
       expand=True,
   )
-  middle_row = ft.Row(
-      [viz, code.splitter, code.box],
-      expand=True,
-      spacing=0,
-      vertical_alignment=ft.CrossAxisAlignment.STRETCH,
-  )
-  view.controls[:5] = [title_row, divider, top_row, middle_row]
-
-  # Playback bar: status text in the middle, then Speed and Nodes.
-  playback_row = view.controls[-1].content
-  for i, control in enumerate(playback_row.controls):
-    if (getattr(control, "expand", None) is True
-        and getattr(control, "content", None) is None):
-      playback_row.controls[i] = ft.Container(
-          content=status, expand=True,
-          padding=ft.Padding.symmetric(horizontal=12),
-      )
-      break
-  handles["speed_slider"].width = 120
   nodes_box, nodes_slider = neo_slider(0, logic.MAX_NODES,
-                                       logic.DEFAULT_NODES, width=120,
+                                       logic.DEFAULT_NODES, width=neo_ui.DOCK_SLIDER_WIDTH,
                                        on_change=on_nodes)
   nodes_slider.divisions = logic.MAX_NODES
   handles["nodes_slider"] = nodes_slider
-  playback_row.controls.extend(
-      [ft.Text("Nodes", size=13, color=neo_ui.TEXT_MUTED), nodes_box]
+  # Floating Dock layout (see neo_ui.dock_page).
+  view = neo_ui.dock_page(
+      handles, title=f"{st['type']} Linked List", legend=legend_row,
+      code_box=code.box, splitter=code.splitter, lang_row=lang_row,
+      status=status, link_width=code.follow,
+      actions=[handles["value_box"], position_box, buttons["Insert"],
+               buttons["Delete"], buttons["Search"], buttons["Random"]],
+      header_extras=[by_switch],
+      sliders=[("Nodes", nodes_box)],
+      # Insert / Delete / Search keep their labels (like Stacks);
+      # Random is icon-only.
+      compact=[buttons["Random"]],
   )
 
   # Wire everything up.

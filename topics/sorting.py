@@ -786,6 +786,8 @@ def build(page):
   def on_algorithm(name):
     stop()
     st["algo"] = name
+    if "set_title" in handles:
+      handles["set_title"](f"{name} Sort")
     st["arr"][:] = st["original"]  # each algorithm starts from the same array
     clear_run_state()
     render_code()
@@ -845,26 +847,14 @@ def build(page):
     entries = (info or {}).get("legend") or logic.DEFAULT_LEGEND
     legend_row.controls = [legend_item(k, label) for k, label in entries]
 
-  # 2) Algorithm chips and the inputs share one (wrapping) row on the left;
-  #    the language chips sit on the right, above the code box.
-  chips_and_inputs = ft.Row(
-      algo_row.controls + [ft.Container(width=16)] + actions_row.controls,
-      wrap=True,
-      spacing=12,
-      run_spacing=12,
-      vertical_alignment=ft.CrossAxisAlignment.CENTER,
-      expand=True,
-  )
-  lang_cell = ft.Container(content=lang_row, width=CODE_PANEL_WIDTH)
-  top_row = ft.Row(
-      [chips_and_inputs, lang_cell],
-      spacing=16,
-      vertical_alignment=ft.CrossAxisAlignment.CENTER,
-  )
+  # 2) The code box can be resized with a draggable splitter (double-click
+  #    to reset). Cells that must stay as wide as the box are "linked".
+  linked = []
 
-  # 3) Bars and code box side by side, stretched to the same height, with a
-  #    draggable splitter between them. Dragging it changes the code box width
-  #    (the bars take whatever is left); double-click it to reset.
+  def link_width(cell):
+    cell.width = code_box.width
+    linked.append(cell)
+
   # The grip is a short vertical line; it uses a text-style color so the
   # light/dark theme switch recolors it.
   grip = ft.VerticalDivider(width=4, thickness=4, color=neo_ui.DIVIDER)
@@ -874,9 +864,10 @@ def build(page):
     if width == code_box.width:
       return
     code_box.width = width
-    lang_cell.width = width  # keeps the language chips lined up with the box
-    _safe_update(middle_row)
-    _safe_update(top_row)
+    for cell in linked:
+      cell.width = width
+    for control in [code_box] + linked:
+      _safe_update(control)
 
   def drag_amount(e):
     """Horizontal movement of a drag event (the name varies by Flet version)."""
@@ -914,38 +905,29 @@ def build(page):
       on_enter=on_grip_hover(True),
       on_exit=on_grip_hover(False),
   )
-
-  middle_row = ft.Row(
-      [viz, splitter, code_box],
-      expand=True,
-      spacing=0,  # the splitter itself is the gap
-      vertical_alignment=ft.CrossAxisAlignment.STRETCH,
-  )
   handles["code_box"] = code_box
   handles["set_code_width"] = set_code_width
-  view.controls[2:viz_index + 1] = [top_row, middle_row]
 
-  # Size slider joins the playback bar (after Speed).
+  # 3) The Size slider joins the dock (after Speed).
   size_box, size_slider = neo_slider(
-      logic.MIN_SIZE, logic.MAX_SIZE, DEFAULT_SIZE, width=120,
+      logic.MIN_SIZE, logic.MAX_SIZE, DEFAULT_SIZE, width=neo_ui.DOCK_SLIDER_WIDTH,
       on_change=on_size,
   )
   size_slider.divisions = logic.MAX_SIZE - logic.MIN_SIZE
   handles["size_slider"] = size_slider
-  handles["speed_slider"].width = 120
-  playback_row = view.controls[-1].content
-  playback_row.controls.extend(
-      [ft.Text("Size", size=13, color=neo_ui.TEXT_MUTED), size_box]
+  handles["value_field"].width = 160
+
+  # 4) Floating Dock layout (see neo_ui.dock_page).
+  buttons = handles["buttons"]
+  view = neo_ui.dock_page(
+      handles, title=f"{st['algo']} Sort", legend=legend_row,
+      code_box=code_box, splitter=splitter, lang_row=lang_row,
+      status=status, link_width=link_width,
+      actions=[handles["value_box"], buttons["Create"], buttons["Random"]],
+      sliders=[("Size", size_box)],
+      compact=[buttons["Random"]],   # Create keeps its label
+
   )
-  # The status text takes the empty space in the middle of the playback bar.
-  for i, control in enumerate(playback_row.controls):
-    if getattr(control, "expand", None) is True and getattr(control, "content", None) is None:
-      playback_row.controls[i] = ft.Container(
-          content=status,
-          expand=True,
-          padding=ft.Padding.symmetric(horizontal=12),
-      )
-      break
 
   # Wire the buttons to the logic.
   handles["buttons"]["Create"].on_click = on_create

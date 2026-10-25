@@ -311,3 +311,29 @@ def load(algo, lang):
             mapping.setdefault(int(m.group(1)), []).append(n)
         lines.append(TAG.sub("", raw))
     return lines, mapping
+
+
+# =====================================================================
+#  Learning extras (the strip under the drawing)
+# =====================================================================
+# Each frame's counters (see dijkstra) shown under the graph, in this order.
+COUNTER_LABELS = [("settled", "Settled"), ("checks", "Edges checked"),
+                  ("updates", "Distance updates")]
+
+COMPLEXITY_NOTE = ("This version (like the code panel) scans every unsettled node "
+                   "to find the smallest distance, V times: O(V²), which is fine "
+                   "for small or dense graphs. A priority queue (binary heap) finds "
+                   "it in O(log V), giving O((V + E) log V). Space is O(V) for "
+                   "dist, prev and the settled set. Dijkstra's needs weights that "
+                   "are 0 or more.")
+
+
+def counts_for(step):
+    """{label: number} for the strip; `step` None gives zeros."""
+    counters = step.counters if step is not None else {}
+    return {label: counters.get(key, 0) for key, label in COUNTER_LABELS}
+
+
+def complexity_rows():
+    return [("This version", "O(V²)"), ("With a heap", "O((V + E) log V)"),
+            ("Space", "O(V)")]

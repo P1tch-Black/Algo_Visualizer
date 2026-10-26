@@ -1,0 +1,17 @@
+Put the About page photos here (they replace the placeholders automatically):
+
+  team.jpg                  the whole team, wide (about 21:9)
+  adviser.jpg               Sir Godofredo L. Jipus Jr. (square)
+  dave-john-ferras.jpg      one per member: full name, lowercase, dashes
+  vensiel-rabaya.jpg
+  dyanna-rose-laurencio.jpg
+  alexa-thea-delana.jpg
+  ralph-vincent-fuerzas.jpg
+  eleija-ganal.jpg
+  josh-nolasco.jpg
+  missie-tulo.jpg
+  rud-christian-tiu.jpg
+  aron-jorda.jpg
+  drew-justin-bantan.jpg
+
+Member photos look best as portraits (about 4:5). .png, .jpeg and .webp work too.

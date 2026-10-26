@@ -142,7 +142,8 @@ _inner_contents = {}
 def hand_cursor(c):
   """Show the hand pointer while the mouse is over container `c`.
   Call it after the container is built. Returns `c`."""
-  if id(c) in _inner_contents:
+  known = _inner_contents.get(id(c))
+  if known is not None and known[0] is c:
     return c
   original = c.content
   # The padding and alignment move to an inner box, so the pointer area
@@ -155,13 +156,16 @@ def hand_cursor(c):
   c.content = ft.GestureDetector(
       content=inner, mouse_cursor=ft.MouseCursor.CLICK
   )
-  _inner_contents[id(c)] = original
+  # Keyed by id, but the container is kept too: Python reuses the id of a
+  # discarded control, and a new one must not be mistaken for it.
+  _inner_contents[id(c)] = (c, original)
   return c
 
 
 def inner_content(c):
   """The content a container was built with, even after hand_cursor()."""
-  return _inner_contents.get(id(c), c.content)
+  known = _inner_contents.get(id(c))
+  return known[1] if known is not None and known[0] is c else c.content
 
 
 def _is_hover(e):

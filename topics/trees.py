@@ -31,7 +31,7 @@ except Exception:  # pragma: no cover
   cv = None
 
 from . import trees_logic as logic
-from .code_panel import CODE_FONT, CodePanel
+from .code_panel import CodePanel
 
 NAME = "Trees"
 ICON = ft.Icons.ACCOUNT_TREE_ROUNDED
@@ -75,6 +75,11 @@ LEGEND = [
     (STATE_COLORS["sorted"], "Visited"),
     (STATE_COLORS["pivot"], "Visit number"),
 ]
+
+# The output strip under the tree: one tile per node, filled in visit order.
+OUT_TILE = 38        # tile size (shrinks a little for big trees)
+OUT_TILE_SMALL = 32  # used from OUT_SMALL_FROM nodes up
+OUT_SMALL_FROM = 13
 
 LEVEL_HEIGHT = 66
 MIN_DRAW_WIDTH = 480
@@ -157,16 +162,80 @@ def build(page):
       code.clear()
 
   # ---------------------------------------------------------------- drawing
-  output_text = ft.Text("", size=13, font_family=CODE_FONT,
-                        color=neo_ui.TEXT_PRIMARY, selectable=True)
+  # Output strip: "PRE-ORDER OUTPUT · 3 of 7", then one tile per node. A
+  # tile fills in when its node is visited; the newest one is "Current".
+  out_title = ft.Text("", size=12, weight=ft.FontWeight.BOLD,
+                      color=neo_ui.PRESSED_TEXT,
+                      style=ft.TextStyle(letter_spacing=1.2))
+  out_note = ft.Text("", size=12, color=neo_ui.TEXT_MUTED)
+  out_tiles = ft.Row([], wrap=True, spacing=4, run_spacing=8,
+                     alignment=ft.MainAxisAlignment.CENTER,
+                     vertical_alignment=ft.CrossAxisAlignment.CENTER)
+  out_track = ft.Container(
+      content=ft.Column(
+          [ft.Row([out_title, out_note], spacing=8, tight=True,
+                  alignment=ft.MainAxisAlignment.CENTER),
+           out_tiles],
+          spacing=10, tight=True,
+          horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+      padding=ft.Padding.symmetric(horizontal=20, vertical=14),
+      border_radius=18,
+  )
+  neo_ui.make_inset(out_track)
+  # Centered under the tree (the box spans the width; the strip hugs its
+  # tiles and wraps onto more lines when the tree is big).
+  output_area = ft.Container(content=out_track, alignment=ft.Alignment(0, 0))
+
+  def out_tile(value, role, size):
+    """One output slot: a pastel tile with the value, or an empty slot."""
+    tile = ft.Container(width=size, height=size, border_radius=10,
+                        alignment=ft.Alignment(0, 0))
+    if value is None:
+      tile.border = ft.Border.all(1.5, neo_ui.INSET_BORDER)
+      tile.bgcolor = neo_ui.BASE
+    else:
+      tile.bgcolor = ROLE_COLORS[role]
+      tile.border = ft.Border.all(2 if role == "current" else 1.5, NODE_EDGE)
+      tile.content = ft.Text(str(value), size=13 if size >= 36 else 12,
+                             weight=ft.FontWeight.BOLD, color=NODE_TEXT,
+                             no_wrap=True)
+    return tile
+
+  def paint_output(output, total, done):
+    out_title.value = f"{st['order'].upper()} OUTPUT"
+    out_title.color = neo_ui.PRESSED_TEXT
+    out_note.color = neo_ui.TEXT_MUTED
+    if total == 0:
+      out_note.value = ""
+    elif done:
+      out_note.value = f"·  done, all {total} visited"
+    elif output:
+      out_note.value = f"·  {len(output)} of {total} visited"
+    else:
+      out_note.value = "·  press Play to start"
+    size = OUT_TILE_SMALL if total >= OUT_SMALL_FROM else OUT_TILE
+    tiles = []
+    for i in range(total):
+      if i:
+        tiles.append(ft.Icon(ft.Icons.CHEVRON_RIGHT_ROUNDED, size=16,
+                             color=neo_ui.TEXT_MUTED))
+      if i < len(output):
+        current = i == len(output) - 1 and not done
+        tiles.append(out_tile(output[i], "current" if current else "visited",
+                              size))
+      else:
+        tiles.append(out_tile(None, None, size))
+    out_tiles.controls = tiles
+    output_area.visible = total > 0
+
   canvas_holder = ft.Row([], alignment=ft.MainAxisAlignment.CENTER,
                          scroll=ft.ScrollMode.AUTO)
   drawing = ft.Column(
       [ft.Container(content=ft.Column([canvas_holder],
                                       scroll=ft.ScrollMode.AUTO),
                     expand=True),
-       output_text],
-      spacing=10, expand=True,
+       output_area],
+      spacing=12, expand=True,
   )
 
   def edge_line(x1, y1, x2, y2):
@@ -228,13 +297,12 @@ def build(page):
       for value, x, y in nodes:
         shapes.extend(node_circle(value, x, y, size))
       canvas_holder.controls = [ft.Stack(shapes, width=width, height=height)]
-    label = st["order"]
     steps = st["steps"]
+    output, done = [], False
     if steps and st["index"] >= 0:
       output = steps[st["index"]].extra.get("output", [])
-      output_text.value = f"{label} output: " + (", ".join(map(str, output)) or "-")
-    else:
-      output_text.value = f"{label} output: (press Play to start)"
+      done = st["index"] >= len(steps) - 1 and len(output) == len(nodes)
+    paint_output(output, len(nodes), done)
 
   # --------------------------------------------------------------- playback
   def stop():

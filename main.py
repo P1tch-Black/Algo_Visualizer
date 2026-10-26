@@ -463,6 +463,10 @@ def main(page: ft.Page):
         pill_glow(True)
     elif mode != sb["mode"]:
       page.run_task(change_mode, mode, current["token"])
+    elif mode == "home":
+      # Home <-> About keep the same layout, so change_mode doesn't run;
+      # fold a full (labels) sidebar back to icons the same way.
+      page.run_task(fold_to_base, current["token"])
     if not current["shown"] or PAGE_FADE_OUT_MS <= 0:
       show_now(view_name)  # first page, before the window is shown
       if current["shown"]:
@@ -937,6 +941,22 @@ def main(page: ft.Page):
       page.update()
     finally:
       sb["running"] = False
+
+  async def fold_to_base(token):
+    """After a page change that keeps the layout (Home <-> About): a sidebar
+    opened to full size folds back to where it rests (icons on Home)."""
+    while sb["running"]:
+      await asyncio.sleep(0.03)
+    if token != current["token"]:
+      return
+    if sb["level"] <= base_level() and not sb["pinned"]:
+      return   # already resting
+    sb["pinned"] = False
+    outside_catcher.visible = False
+    sb["token"] += 1        # cancels a pending hover open/close
+    sb["want"] = base_level()
+    await sync_sidebar()
+    page.update()
 
   def is_hovering():
     return sb["over_logo"] or sb["over_sidebar"]

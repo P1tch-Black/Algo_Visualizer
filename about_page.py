@@ -24,7 +24,8 @@ Usage (in main.py):
     sections = build_about_sections()   # the short summary on Home
     overlay, show_help, hide_help, help_open = build_help_overlay()
 
-To change the team, edit TEAM and MEMBER_INFO below (keep README.md in sync).
+To change the team, edit TEAM and MEMBER_INFO below (keep README.md in sync);
+the adviser's details are ADVISER_NAME, ADVISER_TITLE and ADVISER_INFO.
 """
 
 import asyncio
@@ -51,6 +52,13 @@ BUILT_WITH = "Python  ·  Flet"
 
 ADVISER_NAME = "Godofredo L. Jipus Jr."
 ADVISER_TITLE = "Project Adviser"
+# His card in Meet the Team (fill in "short", "bio" and "worked" when ready).
+ADVISER_INFO = dict(
+    focus="Guidance & Project Review",
+    worked=["Project guidance", "Reviews"],
+    short="",
+    bio="",
+)
 
 # The tags under the About text: (icon name, text)
 FACTS = [
@@ -134,7 +142,17 @@ BIO_PLACEHOLDER = ("Their story is coming soon: what they worked on, what "
                    "they learned, and their favorite part of building "
                    "AlgoLens.")
 
-FILTERS = ["All", "Frontend", "Backend", "Documentation", "QA"]
+FILTERS = ["All", "Adviser", "Frontend", "Backend", "Documentation", "QA"]
+
+# How Meet the Team is laid out:
+#   "groups"  one section per role (icon + name + count), tall portrait
+#             cards, TALL_COLUMNS per row
+#   "pairs"   one list, wide cards two per row (photo on the left)
+# Either way, clicking a card enlarges it across the row.
+TEAM_LAYOUT = "groups"
+TALL_COLUMNS = 4
+TALL_PHOTO_HEIGHT = 190
+TALL_CARD_HEIGHT = 372
 
 # Shown in the Help card: (keys, what they do)
 SHORTCUTS = [
@@ -404,13 +422,23 @@ def build_about_sections():
 # ---------------------------------------------------------
 # Screen 2: Meet the Team
 # ---------------------------------------------------------
+def _team_groups():
+  """Meet the Team's sections: the adviser first, then TEAM. (TEAM alone is
+  the students, used for the Home summary and the member counts.)"""
+  adviser = ("Adviser", "SCHOOL_ROUNDED",
+             [(ADVISER_NAME, f'{ADVISER_TITLE} · {ADVISER_INFO["focus"]}')])
+  return [adviser] + TEAM
+
+
 def _members():
   out = []
-  for group, _icon_name, people in TEAM:
+  for group, _icon_name, people in _team_groups():
     for name, role in people:
       title, _, focus = role.partition(" · ")
-      info = MEMBER_INFO.get(name, {})
+      info = ADVISER_INFO if group == "Adviser" else MEMBER_INFO.get(name, {})
+      photo = "adviser" if group == "Adviser" else _slug(name)
       out.append(dict(group=group, name=name, title=title, focus=focus,
+                      photo=photo,
                       worked=info.get("worked", []),
                       short=info.get("short") or SHORT_PLACEHOLDER,
                       bio=info.get("bio") or BIO_PLACEHOLDER,
@@ -448,7 +476,7 @@ def _small_card(m, on_open):
   card = ft.Container(
       content=ft.Row(
           [
-              _photo(_slug(m["name"]), *PORTRAIT, 16,
+              _photo(m["photo"], *PORTRAIT, 16,
                      initials=_initials(m["name"]), label="Photo"),
               ft.Column(
                   [
@@ -480,9 +508,14 @@ def _small_card(m, on_open):
       padding=16,
       border_radius=22,
       height=CARD_HEIGHT,
-      on_click=lambda e: on_open(),
-      tooltip=f"More about {first}",
   )
+  return _clickable_card(card, on_open, first)
+
+
+def _clickable_card(card, on_open, first):
+  """Hover lifts the card a little; a click enlarges it."""
+  card.on_click = lambda e: on_open()
+  card.tooltip = f"More about {first}"
   neo_ui.make_raised(card)
 
   def on_hover(e):
@@ -495,6 +528,37 @@ def _small_card(m, on_open):
   neo_ui.add_press_effect(card)
   neo_ui.hand_cursor(card)
   return card
+
+
+def _tall_card(m, on_open):
+  """A portrait card: photo on top, then name, title, focus and a line."""
+  first = m["name"].split()[0]
+  photo = _photo(m["photo"], None, TALL_PHOTO_HEIGHT, 14,
+                 initials=_initials(m["name"]), label="Portrait photo",
+                 initials_size=30)
+  card = ft.Container(
+      content=ft.Column(
+          [
+              photo,
+              ft.Text(m["name"], size=15.5, weight=ft.FontWeight.BOLD,
+                      color=TEXT_PRIMARY, max_lines=1,
+                      overflow=ft.TextOverflow.ELLIPSIS),
+              ft.Text(m["title"], size=12.5, weight=ft.FontWeight.W_600,
+                      color=CARD_ICON_COLOR, max_lines=1,
+                      overflow=ft.TextOverflow.ELLIPSIS),
+              ft.Text(m["focus"], size=12.5, color=TEXT_MUTED, max_lines=2,
+                      overflow=ft.TextOverflow.ELLIPSIS),
+              ft.Text(m["short"], size=12.5, color=TEXT_PRIMARY, max_lines=2,
+                      overflow=ft.TextOverflow.ELLIPSIS),
+          ],
+          spacing=8,
+          horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+      ),
+      padding=ft.Padding.only(left=14, right=14, top=14, bottom=18),
+      border_radius=20,
+      height=TALL_CARD_HEIGHT,
+  )
+  return _clickable_card(card, on_open, first)
 
 
 def _big_card(m, on_close):
@@ -532,7 +596,7 @@ def _big_card(m, on_close):
   )
   card = ft.Container(
       content=ft.Row(
-          [_photo(_slug(m["name"]), *BIG_PORTRAIT, 22,
+          [_photo(m["photo"], *BIG_PORTRAIT, 22,
                   initials=_initials(m["name"]), label="Photo",
                   initials_size=56),
            text],
@@ -549,18 +613,35 @@ def _big_card(m, on_close):
   return card
 
 
-def _build_team():
-  """The 'Meet the Team' header and grid. Every card is built once and only
-  shown, hidden or moved, so the dark-mode switch reaches all of them."""
+def _group_header(title, icon, count):
+  note = (ADVISER_TITLE if title == "Adviser"
+          else f"{count} member{'s' if count != 1 else ''}")
+  return ft.Row(
+      [icon_well(_icon(icon), CARD_ICON_COLOR, size=34, icon_size=17),
+       ft.Text(title, size=17, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+       ft.Text(note, size=12.5, color=TEXT_MUTED)],
+      spacing=10,
+      vertical_alignment=ft.CrossAxisAlignment.CENTER,
+  )
+
+
+def _build_team(style=None):
+  """The 'Meet the Team' header and cards (style: "groups" or "pairs",
+  default TEAM_LAYOUT). Every card is built once and only shown, hidden or
+  moved, so the dark-mode switch reaches all of them."""
+  style = style or TEAM_LAYOUT
+  groups = style == "groups"
+  columns = TALL_COLUMNS if groups else 2
   members = _members()
   state = {"filter": "All", "open": None}
 
   count = ft.Text("", size=13, color=TEXT_MUTED)
-  grid = ft.Column(spacing=GRID_GAP)
-  parked = ft.Column(visible=False)   # cards hidden by the filter
+  grid = ft.Column(spacing=26 if groups else GRID_GAP)
+  parked = ft.Column(visible=False)   # whatever the filter hides
 
   for i, m in enumerate(members):
-    small = _small_card(m, lambda i=i: toggle(i))
+    make_small = _tall_card if groups else _small_card
+    small = make_small(m, lambda i=i: toggle(i))
     big = _big_card(m, lambda i=i: toggle(i))
     big.visible = False
     m["small"], m["big"] = small, big
@@ -568,36 +649,61 @@ def _build_team():
         [small, big], spacing=0, tight=True, expand=True,
         horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
 
+  headers = {}
+  for title, icon, people in _team_groups():
+    headers[title] = _group_header(title, icon, len(people))
+
+  def card_rows(group_members):
+    """Rows of `columns` cards. The opened card gets a row of its own,
+    placed where its row was, so the cards around it stay in order."""
+    rows = []
+    rest = [m for m in group_members if m is not state["open"]]
+    open_at = None
+    if state["open"] in group_members:
+      open_at = group_members.index(state["open"]) // columns
+    for r in range(0, max(len(rest), 1), columns):
+      if open_at is not None and r // columns == open_at:
+        rows.append(ft.Row([state["open"]["holder"]]))
+        open_at = None
+      chunk = [m["holder"] for m in rest[r:r + columns]]
+      if chunk:
+        chunk += [ft.Container(expand=True)
+                  for _ in range(columns - len(chunk))]
+        rows.append(ft.Row(chunk, spacing=GRID_GAP,
+                           vertical_alignment=ft.CrossAxisAlignment.START))
+    if open_at is not None:   # it was in the last row
+      rows.append(ft.Row([state["open"]["holder"]]))
+    return rows
+
   def layout():
     shown = [m for m in members
              if state["filter"] in ("All", m["group"])]
-    count.value = (f"{len(members)} members" if state["filter"] == "All"
-                   else f'{len(shown)} in {state["filter"]}')
-    # An opened card spans both columns. When it was on the right, it
-    # swaps with its left neighbour so no gap is left beside it.
-    order = list(shown)
-    for p, m in enumerate(order):
-      if m is state["open"] and p % 2 == 1:
-        order[p - 1], order[p] = order[p], order[p - 1]
-        break
-    rows, pair = [], []
-    for m in order:
+    students = sum(len(people) for _g, _i, people in TEAM)
+    if state["filter"] == "All":
+      count.value = f"Adviser and {students} members"
+    elif state["filter"] == "Adviser":
+      count.value = ADVISER_TITLE
+    else:
+      count.value = f'{len(shown)} in {state["filter"]}'
+
+    for m in members:
       is_open = m is state["open"]
       m["small"].visible = not is_open
       m["big"].visible = is_open
-      if is_open:
-        rows.append(ft.Row([m["holder"]]))
-        continue
-      pair.append(m["holder"])
-      if len(pair) == 2:
-        rows.append(ft.Row(pair, spacing=GRID_GAP,
-                           vertical_alignment=ft.CrossAxisAlignment.START))
-        pair = []
-    if pair:   # an odd card keeps half the width
-      rows.append(ft.Row(pair + [ft.Container(expand=True)],
-                         spacing=GRID_GAP))
-    grid.controls = rows
-    parked.controls = [m["holder"] for m in members if m not in shown]
+    if groups:
+      blocks = []
+      for title, _icon_name, _people in _team_groups():
+        in_group = [m for m in shown if m["group"] == title]
+        if in_group:
+          blocks.append(ft.Column([headers[title]] + card_rows(in_group),
+                                  spacing=14))
+      grid.controls = blocks
+    else:
+      grid.controls = card_rows(shown)
+    parked.controls = (
+        [m["holder"] for m in members if m not in shown]
+        + [h for t, h in headers.items()
+           if not (groups and any(m["group"] == t for m in shown))])
 
   async def fade_in(card):
     await asyncio.sleep(0.02)

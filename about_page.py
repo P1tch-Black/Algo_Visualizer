@@ -5,18 +5,22 @@ Layout of the About page: two screens that snap, like Home.
     [ wide team photo (fills the free height)                  ]
     [ About AlgoLens: text + tags          ] [ Adviser (maroon) ]
   Screen 2 (scroll up at its top, or "Back to About", to go back):
-    Meet the Team  · 11 members           [All|Frontend|Backend|...]
+    Meet the Team  · Adviser and 10 members          [All|Frontend|Backend|...]
     [ member card ] [ member card ]
-    [ enlarged member card (both columns)  ]   <- after a card is clicked
+    [ panel: the enlarged card ...........  ]   <- slides open on a click
     [ member card ] [ member card ]
 
 Photos: put them in Images/about/ and they replace the placeholders
 automatically (no code change needed):
     Images/about/team.jpg                 the wide team photo (about 21:9)
-    Images/about/adviser.jpg              the adviser (square)
+    Images/about/adviser.png              the adviser (Meet the Team card)
+    Images/about/adviser-avatar.png       his head and shoulders (the round
+                                          photo on the Adviser card)
     Images/about/dave-john-ferras.jpg     one per member: the full name in
     Images/about/eleija-ganal.jpg         lowercase, spaces become dashes
-.png, .jpeg and .webp work too.
+.png, .jpeg and .webp work too. Cut-out photos (transparent background) sit
+on the card's own backdrop, so they suit light and dark mode; they are
+cropped from the top, so heads are never cut off.
 
 Usage (in main.py):
     from about_page import build_about, build_help_overlay
@@ -31,6 +35,7 @@ the adviser's details are ADVISER_NAME, ADVISER_TITLE and ADVISER_INFO.
 import asyncio
 import os
 import time
+import unicodedata
 
 import flet as ft
 
@@ -68,7 +73,7 @@ FACTS = [
     ("CODE_ROUNDED", "Built with Python · Flet"),
     ("GRID_VIEW_ROUNDED", "6 topics"),
     ("DESCRIPTION_ROUNDED", "5 languages"),
-    ("PEOPLE_ALT_ROUNDED", "11 members"),
+    ("PEOPLE_ALT_ROUNDED", "members"),   # the count is filled in below TEAM
 ]
 
 CARD_ICON_COLOR = "#801414"  # same as the Home cards (dark mode recolors it)
@@ -80,7 +85,20 @@ CARD_HEIGHT = 168       # height of a member card before it is enlarged
 PORTRAIT = (112, 136)   # member card photo (width, height)
 BIG_PORTRAIT = (240, 296)  # enlarged card photo
 GRID_GAP = 20
-OPEN_FADE_MS = 280
+# Opening a member card: the card itself grows to the full row width (the
+# cards beside it squeeze away or are pushed out), then those cards slide
+# into a new row that opens below it; closing plays it backwards. See
+# toggle in _build_team.
+GROW_MS = 480        # the card growing / shrinking
+ROW_MS = 380         # the row of moved cards sliding open / shut
+PANEL_CURVE = ft.AnimationCurve.EASE_IN_OUT_CUBIC
+OPEN_HEIGHT = 348    # the enlarged card's height (photo 296 + padding);
+                     # raise it if a long bio gets cut off at the bottom
+# The window width minus everything beside the team cards (page padding,
+# the docked sidebar, the page card's padding and the shadow room). Used to
+# know how wide the row is while the card grows. If the grown card ends
+# with a small jump, adjust this by the size of the jump.
+ABOUT_SIDE_SPACE = 238
 
 PHOTO_DIR = "about"   # inside the Images folder
 _IMAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Images")
@@ -101,16 +119,12 @@ TEAM = [
          "Frontend Developer · Brand Identity & Splash Screen Design"),
     ]),
     ("Backend", "MEMORY_ROUNDED", [
-        ("Alexa Thea Delana",
+        ("Alexa Thea Deleña",
          "Backend Developer · Linear Data Structures (Linked List & Stacks)"),
         ("Ralph Vincent Fuerzas",
          "Backend Developer · Graph & Tree Algorithms (Dijkstra's & Traversals)"),
         ("Eleija Ganal",
          "Backend Developer · Sorting Algorithms & Queue Operations"),
-    ]),
-    ("Documentation", "DESCRIPTION_ROUNDED", [
-        ("Josh Nolasco", "Technical Writer · Project Documentation"),
-        ("Missie Tulo", "Technical Writer · Project Documentation"),
     ]),
     ("QA", "VERIFIED_ROUNDED", [
         ("Rud Christian Tiu",
@@ -118,6 +132,9 @@ TEAM = [
         ("Aron Jorda", "QA / QC Tester · Functional Testing & Quality Control"),
         ("Drew Justin Bantan",
          "QA / QC Tester · Functional Testing & Quality Control"),
+    ]),
+    ("Documentation", "DESCRIPTION_ROUNDED", [
+        ("Missie Tulo", "Technical Writer · Project Documentation"),
     ]),
 ]
 
@@ -128,21 +145,24 @@ MEMBER_INFO = {
     "Dave John Ferras": dict(worked=["UI/UX design", "Integration"]),
     "Vensiel Rabaya": dict(worked=["Logo", "Splash screen"]),
     "Dyanna Rose Laurencio": dict(worked=["Logo", "Splash screen"]),
-    "Alexa Thea Delana": dict(worked=["Linked List", "Stacks"]),
+    "Alexa Thea Deleña": dict(worked=["Linked List", "Stacks"]),
     "Ralph Vincent Fuerzas": dict(worked=["Dijkstra's", "Trees"]),
     "Eleija Ganal": dict(worked=["Sorting", "Queues"]),
-    "Josh Nolasco": dict(worked=["Documentation"]),
     "Missie Tulo": dict(worked=["Documentation"]),
     "Rud Christian Tiu": dict(worked=["Testing", "Quality control"]),
     "Aron Jorda": dict(worked=["Testing", "Quality control"]),
     "Drew Justin Bantan": dict(worked=["Testing", "Quality control"]),
 }
+# The "N members" tag counts TEAM, so it stays right when the team changes.
+FACTS[-1] = ("PEOPLE_ALT_ROUNDED",
+             f"{sum(len(people) for _g, _i, people in TEAM)} members")
+
 SHORT_PLACEHOLDER = "A short line about them is coming soon."
 BIO_PLACEHOLDER = ("Their story is coming soon: what they worked on, what "
                    "they learned, and their favorite part of building "
                    "AlgoLens.")
 
-FILTERS = ["All", "Adviser", "Frontend", "Backend", "Documentation", "QA"]
+FILTERS = ["All", "Adviser", "Frontend", "Backend", "QA", "Documentation"]
 
 # How Meet the Team is laid out:
 #   "groups"  one section per role (icon + name + count), tall portrait
@@ -184,12 +204,42 @@ def _slug(name):
   return "-".join(name.lower().replace(".", "").replace("'", "").split())
 
 
+def _plain(text):
+  """The same text without accents: "deleña" -> "delena"."""
+  return "".join(c for c in unicodedata.normalize("NFKD", text)
+                 if not unicodedata.combining(c))
+
+
+_PHOTO_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def _photo_key(name):
+  """A forgiving form of a file name, so small differences don't matter:
+  capitals, accents (deleña = delena), spaces or underscores instead of
+  dashes, and doubled extensions ("photo.png.png", which happens when
+  Windows hides the extension while renaming)."""
+  low = _plain(name).lower().strip()
+  changed = True
+  while changed:   # drop every image extension at the end
+    changed = False
+    for ext in _PHOTO_EXTS:
+      if low.endswith(ext):
+        low, changed = low[:-len(ext)], True
+  return "-".join(low.replace("_", " ").replace("-", " ").split())
+
+
 def _photo_src(base):
-  """'about/<base>.jpg' (relative to Images) if that photo exists."""
-  for ext in (".jpg", ".jpeg", ".png", ".webp"):
-    rel = f"{PHOTO_DIR}/{base}{ext}"
-    if os.path.isfile(os.path.join(_IMAGES, PHOTO_DIR, base + ext)):
-      return rel
+  """'about/<file>' (relative to Images) for the photo of `base`, or None."""
+  folder = os.path.join(_IMAGES, PHOTO_DIR)
+  try:
+    names = sorted(os.listdir(folder))
+  except OSError:
+    return None
+  want = _photo_key(base)
+  for name in names:
+    if (name.lower().endswith(_PHOTO_EXTS) and _photo_key(name) == want
+        and os.path.isfile(os.path.join(folder, name))):
+      return f"{PHOTO_DIR}/{name}"
   return None
 
 
@@ -217,12 +267,22 @@ def _photo(base, width, height, radius, initials=None, label=None,
   box = ft.Container(width=width, height=height, border_radius=radius,
                      alignment=ft.Alignment(0, 0))
   if src:
-    box.content = ft.Image(src=src, fit=_cover_fit(), width=width,
-                           height=height)
+    neo_ui.make_inset(box)   # the backdrop a cut-out photo stands on
     box.clip_behavior = _clip()
-    box.alignment = None   # no alignment: the photo is stretched to fill the
-                           # box (then COVER crops it), instead of shrinking
-    box.border = ft.Border.all(1, neo_ui.INSET_BORDER)
+    decoration = None
+    try:
+      # Fills the box and is cropped from the BOTTOM (aligned to the top),
+      # so the head always shows.
+      decoration = ft.DecorationImage(src=src, fit=_cover_fit(),
+                                      alignment=ft.Alignment(0, -1))
+    except Exception:
+      pass   # older Flet without it
+    if decoration is not None:
+      box.image = decoration
+    else:   # older Flet: a plain picture, cropped around its middle
+      box.content = ft.Image(src=src, fit=_cover_fit(), width=width,
+                             height=height)
+      box.alignment = None
     return box
   if initials:
     parts = [ft.Text(initials, size=initials_size, weight=ft.FontWeight.W_800,
@@ -284,12 +344,12 @@ def _about_card():
 
 
 def _adviser_card(on_meet_team):
-  avatar = _photo("adviser", 76, 76, 38, initials=_initials(ADVISER_NAME),
+  face = "adviser-avatar" if _photo_src("adviser-avatar") else "adviser"
+  avatar = _photo(face, 76, 76, 38, initials=_initials(ADVISER_NAME),
                   initials_size=24)
   avatar.border = ft.Border.all(2, "#80FAF4EC")
-  if not _photo_src("adviser"):
-    avatar.gradient = None
-    avatar.bgcolor = ON_MAROON
+  avatar.gradient = None
+  avatar.bgcolor = ON_MAROON   # a cream circle on the maroon card
 
   parts = [
       _small_caps("ADVISER", ON_MAROON),
@@ -514,7 +574,10 @@ def _small_card(m, on_open):
 
 def _clickable_card(card, on_open, first):
   """Hover lifts the card a little; a click enlarges it."""
-  card.on_click = lambda e: on_open()
+  async def on_click(e):
+    await on_open(e)
+
+  card.on_click = on_click
   card.tooltip = f"More about {first}"
   neo_ui.make_raised(card)
 
@@ -563,7 +626,12 @@ def _tall_card(m, on_open):
 
 def _big_card(m, on_close):
   close_btn = neo_icon_button(_icon("CLOSE_ROUNDED"), "Close", size=40,
-                              on_click=lambda e: on_close())
+                              on_click=None)
+
+  async def close_click(e):
+    await on_close(e)
+
+  close_btn.on_click = close_click
   details = [
       ft.Column([_small_caps("WORKED ON", TEXT_MUTED),
                  ft.Row([_chip(w) for w in m["worked"]], wrap=True,
@@ -606,7 +674,7 @@ def _big_card(m, on_close):
       padding=24,
       border_radius=26,
       opacity=1,
-      animate_opacity=ft.Animation(OPEN_FADE_MS, ft.AnimationCurve.EASE_OUT),
+      animate_opacity=ft.Animation(GROW_MS, PANEL_CURVE),
   )
   neo_ui.make_raised(card, 10, 22)
   card.border = ft.Border.all(2, MAROON)
@@ -628,56 +696,68 @@ def _group_header(title, icon, count):
 def _build_team(style=None):
   """The 'Meet the Team' header and cards (style: "groups" or "pairs",
   default TEAM_LAYOUT). Every card is built once and only shown, hidden or
-  moved, so the dark-mode switch reaches all of them."""
+  moved, so the dark-mode switch reaches all of them.
+
+  Clicking a card makes the card itself grow to the full row width (see the
+  steps in open_card / close_card)."""
   style = style or TEAM_LAYOUT
   groups = style == "groups"
   columns = TALL_COLUMNS if groups else 2
+  small_h = TALL_CARD_HEIGHT if groups else CARD_HEIGHT
   members = _members()
-  state = {"filter": "All", "open": None}
+  state = {"filter": "All", "open": None, "busy": False, "row_w": None}
 
   count = ft.Text("", size=13, color=TEXT_MUTED)
-  grid = ft.Column(spacing=26 if groups else GRID_GAP)
-  parked = ft.Column(visible=False)   # whatever the filter hides
+  grid = ft.Column(spacing=26 if groups else 0)
+  parked = ft.Column(visible=False)   # whatever is not on screen right now
+  grow = ft.Animation(GROW_MS, PANEL_CURVE)
+  slide = ft.Animation(ROW_MS, PANEL_CURVE)
 
   for i, m in enumerate(members):
     make_small = _tall_card if groups else _small_card
-    small = make_small(m, lambda i=i: toggle(i))
-    big = _big_card(m, lambda i=i: toggle(i))
-    big.visible = False
+    small = make_small(m, lambda e=None, i=i: toggle(i, e))
+    big = _big_card(m, lambda e=None, i=i: toggle(i, e))
+    small.animate_opacity = slide
+    big.animate_opacity = grow
     m["small"], m["big"] = small, big
-    m["holder"] = ft.Column(
-        [small, big], spacing=0, tight=True, expand=True,
-        horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+    # While a card is open it lives in a "holder": the small card and the
+    # enlarged card stacked, cross-fading while the holder grows.
+    m["small_box"] = ft.Container(left=0, top=0, height=small_h,
+                                  animate_opacity=grow)
+    m["big_box"] = ft.Container(content=big, left=0, top=0)
+    m["holder"] = ft.Container(
+        content=ft.Stack([m["small_box"], m["big_box"]]),
+        clip_behavior=ft.ClipBehavior.HARD_EDGE,
+        animate=grow,
+    )
 
   headers = {}
   for title, icon, people in _team_groups():
     headers[title] = _group_header(title, icon, len(people))
 
-  def card_rows(group_members):
-    """Rows of `columns` cards. The opened card gets a row of its own,
-    placed where its row was, so the cards around it stay in order."""
-    rows = []
-    rest = [m for m in group_members if m is not state["open"]]
-    open_at = None
-    if state["open"] in group_members:
-      open_at = group_members.index(state["open"]) // columns
-    for r in range(0, max(len(rest), 1), columns):
-      if open_at is not None and r // columns == open_at:
-        rows.append(ft.Row([state["open"]["holder"]]))
-        open_at = None
-      chunk = [m["holder"] for m in rest[r:r + columns]]
-      if chunk:
-        chunk += [ft.Container(expand=True)
-                  for _ in range(columns - len(chunk))]
-        rows.append(ft.Row(chunk, spacing=GRID_GAP,
-                           vertical_alignment=ft.CrossAxisAlignment.START))
-    if open_at is not None:   # it was in the last row
-      rows.append(ft.Row([state["open"]["holder"]]))
-    return rows
+  # ------------------------------------------------------------- layout
+  def plain_row(chunk):
+    cells = [m["small"] for m in chunk]
+    for m in chunk:
+      m["small"].expand = True
+      m["small"].opacity = 1
+    cells += [ft.Container(expand=True) for _ in range(columns - len(cells))]
+    return ft.Container(
+        content=ft.Row(cells, spacing=GRID_GAP,
+                       vertical_alignment=ft.CrossAxisAlignment.START),
+        padding=ft.Padding.only(bottom=GRID_GAP))
 
-  def layout():
-    shown = [m for m in members
-             if state["filter"] in ("All", m["group"])]
+  def chunks(group_members):
+    return [group_members[r:r + columns]
+            for r in range(0, len(group_members), columns)]
+
+  def shown_members():
+    return [m for m in members if state["filter"] in ("All", m["group"])]
+
+  def layout(special=None):
+    """Lay the cards out. `special` replaces the open card's row with other
+    controls (the rows used while it grows, shrinks or stays open)."""
+    shown = shown_members()
     students = sum(len(people) for _g, _i, people in TEAM)
     if state["filter"] == "All":
       count.value = f"Adviser and {students} members"
@@ -686,41 +766,226 @@ def _build_team(style=None):
     else:
       count.value = f'{len(shown)} in {state["filter"]}'
 
-    for m in members:
-      is_open = m is state["open"]
-      m["small"].visible = not is_open
-      m["big"].visible = is_open
+    def rows_for(group_members):
+      out = []
+      for chunk in chunks(group_members):
+        if special and state["open"] in chunk:
+          out += special
+        else:
+          out.append(plain_row(chunk))
+      return out
+
     if groups:
       blocks = []
       for title, _icon_name, _people in _team_groups():
         in_group = [m for m in shown if m["group"] == title]
         if in_group:
-          blocks.append(ft.Column([headers[title]] + card_rows(in_group),
-                                  spacing=14))
+          blocks.append(ft.Column(
+              [ft.Container(content=headers[title],
+                            padding=ft.Padding.only(bottom=14))]
+              + rows_for(in_group), spacing=0))
       grid.controls = blocks
     else:
-      grid.controls = card_rows(shown)
+      grid.controls = rows_for(shown)
+    open_m = state["open"] if special else None
+    # The open card's small version, while it isn't inside its holder,
+    # waits here too (so a dark-mode switch still reaches it).
+    resting = ([open_m["small"]] if open_m is not None
+               and open_m["small_box"].content is not open_m["small"] else [])
     parked.controls = (
-        [m["holder"] for m in members if m not in shown]
+        [m["small"] for m in members if m not in shown] + resting
+        + [m["holder"] for m in members if m is not open_m]
         + [h for t, h in headers.items()
            if not (groups and any(m["group"] == t for m in shown))])
 
-  async def fade_in(card):
-    await asyncio.sleep(0.02)
-    card.opacity = 1
-    neo_ui._safe_update(card)
-
-  def toggle(i):
-    m = members[i]
-    state["open"] = None if state["open"] is m else m
-    layout()
-    if state["open"] is m:
-      m["big"].opacity = 0
+  def update():
     neo_ui._safe_update(section)
-    if state["open"] is m:
-      neo_ui._run_quietly(fade_in(m["big"]))
+
+  # ------------------------------------------------------ the grow steps
+  def row_width(e):
+    """How wide a row of cards is, in pixels (see ABOUT_SIDE_SPACE)."""
+    page = getattr(e, "page", None) if e is not None else None
+    width = getattr(page, "width", None)
+    if not isinstance(width, (int, float)) or width <= 0:
+      width = state["row_w"] or 1150
+      return width if state["row_w"] else width - ABOUT_SIDE_SPACE
+    return max(320, width - ABOUT_SIDE_SPACE)
+
+  def row_of(m):
+    for chunk in chunks([x for x in shown_members()
+                         if x["group"] == m["group"] or not groups]):
+      if m in chunk:
+        return chunk
+    return [m]
+
+  def slot(card, width, gap_left):
+    """A neighbour inside the growing row. Its width can shrink to 0 while
+    the card keeps its own size and is simply covered (clipped)."""
+    card.expand = None
+    card.opacity = 1
+    inner = ft.Container(content=card, width=width,
+                         padding=ft.Padding.only(left=GRID_GAP) if gap_left
+                         else ft.Padding.only(right=GRID_GAP))
+    return ft.Container(
+        content=ft.Row([inner], spacing=0, scroll=ft.ScrollMode.HIDDEN),
+        width=width, height=small_h,
+        clip_behavior=ft.ClipBehavior.HARD_EDGE,
+        animate=grow, animate_opacity=grow)
+
+  def growing_row(m, row_w):
+    """[left neighbours] [holder] [right neighbours] in one row that can't
+    wrap (the right ones are pushed past the edge and hidden)."""
+    chunk = row_of(m)
+    cell = (row_w - GRID_GAP * (columns - 1)) / columns
+    at = chunk.index(m)
+    lefts = [slot(x["small"], cell + GRID_GAP, False) for x in chunk[:at]]
+    rights = [slot(x["small"], cell + GRID_GAP, True) for x in chunk[at + 1:]]
+    row = ft.Container(
+        content=ft.Row(lefts + [m["holder"]] + rights, spacing=0,
+                       scroll=ft.ScrollMode.HIDDEN,
+                       vertical_alignment=ft.CrossAxisAlignment.START),
+        padding=ft.Padding.only(bottom=GRID_GAP),
+        clip_behavior=ft.ClipBehavior.HARD_EDGE)
+    return row, lefts, cell
+
+  def moved_row(m, open_):
+    """The new row under the open card holding its old neighbours."""
+    others = [x for x in row_of(m) if x is not m]
+    cells = []
+    for x in others:
+      x["small"].expand = True
+      cells.append(x["small"])
+    cells += [ft.Container(expand=True) for _ in range(columns - len(cells))]
+    return ft.Container(
+        content=ft.Row(cells, spacing=GRID_GAP,
+                       vertical_alignment=ft.CrossAxisAlignment.START),
+        # no neighbours (a group with one card): the row stays shut
+        height=(small_h + GRID_GAP) if open_ and others else 0,
+        padding=ft.Padding.only(bottom=GRID_GAP) if others else None,
+        clip_behavior=ft.ClipBehavior.HARD_EDGE,
+        animate=slide), others
+
+  def holder_start(m, cell):
+    """The holder at the small card's size, showing the small card."""
+    small = m["small"]
+    small.expand = None
+    small.opacity = 1
+    m["small_box"].content = small
+    m["small_box"].width = cell
+    m["small_box"].opacity = 1
+    m["big"].opacity = 0
+    m["holder"].width, m["holder"].height = cell, small_h
+
+  async def open_card(m, e):
+    row_w = row_width(e)
+    state["row_w"] = row_w
+    state["open"] = m
+    row, lefts, cell = growing_row(m, row_w)
+    m["big_box"].width, m["big_box"].right = row_w, None
+    holder_start(m, cell)
+    below, others = moved_row(m, False)
+    layout([row, below])
+    update()
+    await asyncio.sleep(0.03)
+    # 1) the card grows to the full width; the left neighbours squeeze
+    #    away, the right ones are pushed out; small -> enlarged cross-fade
+    for s in lefts:
+      s.width, s.opacity = 0, 0
+    m["holder"].width, m["holder"].height = row_w, OPEN_HEIGHT
+    m["small_box"].opacity = 0
+    m["big"].opacity = 1
+    update()
+    await asyncio.sleep(GROW_MS / 1000)
+    # 2) the neighbours slide into a new row that opens below
+    if others:
+      row.content.controls = [m["holder"]]
+      below, others = moved_row(m, False)
+      for x in others:
+        x["small"].opacity = 0
+      layout([row, below])
+      update()
+      await asyncio.sleep(0.03)
+      below.height = small_h + GRID_GAP
+      for x in others:
+        x["small"].opacity = 1
+      update()
+      await asyncio.sleep(ROW_MS / 1000)
+    # 3) settle: the open card now simply fills its row (and follows the
+    #    window if it is resized)
+    m["small_box"].content = None
+    m["holder"].width = None
+    m["holder"].expand = True
+    m["big_box"].width, m["big_box"].right = None, 0
+    final_row = ft.Container(content=ft.Row([m["holder"]]),
+                             padding=ft.Padding.only(bottom=GRID_GAP))
+    below, _ = moved_row(m, True)
+    layout([final_row, below])
+    update()
+
+  async def close_card(m, e):
+    row_w = row_width(e)
+    # 1) the row of neighbours slides shut
+    final_row = ft.Container(content=ft.Row([m["holder"]]),
+                             padding=ft.Padding.only(bottom=GRID_GAP))
+    below, others = moved_row(m, True)
+    layout([final_row, below])
+    update()
+    await asyncio.sleep(0.03)
+    below.height = 0
+    for x in others:
+      x["small"].opacity = 0
+    update()
+    await asyncio.sleep(ROW_MS / 1000)
+    # 2) the card shrinks back to its place; the neighbours come back
+    m["holder"].expand = None
+    row, lefts, cell = growing_row(m, row_w)
+    m["big_box"].width, m["big_box"].right = row_w, None
+    m["holder"].width, m["holder"].height = row_w, OPEN_HEIGHT
+    m["small"].expand = None
+    m["small_box"].content = m["small"]
+    m["small_box"].width = cell
+    for s in lefts:
+      s.width, s.opacity = 0, 0
+    layout([row, ft.Container(height=0)])
+    update()
+    await asyncio.sleep(0.03)
+    for s in lefts:
+      s.width, s.opacity = cell + GRID_GAP, 1
+    m["holder"].width, m["holder"].height = cell, small_h
+    m["small_box"].opacity = 1
+    m["big"].opacity = 0
+    update()
+    await asyncio.sleep(GROW_MS / 1000)
+    # 3) back to the plain rows
+    m["small_box"].content = None
+    state["open"] = None
+    layout()
+    update()
+
+  async def toggle(i, e=None):
+    """Open this card; a second click (or x) closes it. Opening another
+    card closes the open one first."""
+    if state["busy"]:
+      return   # an animation is still running
+    state["busy"] = True
+    try:
+      m = members[i]
+      old = state["open"]
+      if old is not None:
+        await close_card(old, e)
+      if old is not m:
+        await open_card(m, e)
+    finally:
+      state["busy"] = False
 
   def on_filter(name):
+    if state["busy"]:
+      return   # a card is still growing / shrinking
+    m = state["open"]
+    if m is not None:   # an open card goes back to normal at once
+      m["small_box"].content = None
+      m["holder"].expand = None
+      m["big"].opacity = 0
     state["filter"] = name
     state["open"] = None
     layout()

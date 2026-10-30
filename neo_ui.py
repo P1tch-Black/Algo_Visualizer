@@ -1229,6 +1229,11 @@ def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
                  ft.Text("Speed", size=12, color=TEXT_MUTED),
                  handles["speed_box"]]
   for label, box in sliders:
+    # Every dock slider shows its value in a bubble while dragged, like
+    # Speed (Capacity, Size, Nodes...). Needs the slider's divisions set.
+    slider = box.content
+    if getattr(slider, "label", None) is None:
+      slider.label = "{value}"
     right_items += [ft.Text(label, size=12, color=TEXT_MUTED), box]
 
   def pill(items):

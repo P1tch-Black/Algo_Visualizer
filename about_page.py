@@ -1004,20 +1004,16 @@ def _build_team(style=None):
 
   header = ft.Row(
       [
-          ft.Row(
-              [ft.Text("Meet the Team", size=24, weight=ft.FontWeight.W_800,
-                       color=TEXT_PRIMARY),
-               count],
-              spacing=12,
-              vertical_alignment=ft.CrossAxisAlignment.END,
-              tight=True,
-          ),
+          # (the "Adviser and 10 members" count was removed from here)
+          ft.Text("Meet the Team", size=24, weight=ft.FontWeight.W_800,
+                  color=TEXT_PRIMARY),
           filters,
       ],
+      # No wrap: a wrapping row only takes the width of its contents, so the
+      # filters sat right after the title. A plain row spans the full width
+      # and SPACE_BETWEEN pushes the filters to the right edge.
       alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
       vertical_alignment=ft.CrossAxisAlignment.CENTER,
-      wrap=True,
-      run_spacing=12,
   )
   layout()
   section = ft.Column([header, grid, parked], spacing=18)

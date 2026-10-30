@@ -79,6 +79,8 @@ FACTS = [
 CARD_ICON_COLOR = "#801414"  # same as the Home cards (dark mode recolors it)
 MAROON = "#801414"           # the sidebar color (the same in both themes)
 ON_MAROON = "#FAF4EC"        # text on maroon
+MAROON_INK = "#811414"       # maroon text on cream; not #801414, so dark
+                             # mode keeps it maroon (cream stays cream)
 SHADOW_ROOM = 22  # space around the cards so their shadows aren't cut off
 
 CARD_HEIGHT = 168       # height of a member card before it is enlarged
@@ -378,8 +380,9 @@ def _adviser_card(on_meet_team):
     button = ft.Container(
         content=ft.Row(
             [ft.Text("Meet the Team", size=14, weight=ft.FontWeight.BOLD,
-                     color=MAROON),
-             ft.Icon(_icon("ARROW_DOWNWARD_ROUNDED"), size=16, color=MAROON)],
+                     color=MAROON_INK),
+             ft.Icon(_icon("ARROW_DOWNWARD_ROUNDED"), size=16,
+                     color=MAROON_INK)],
             spacing=8, tight=True),
         padding=ft.Padding.symmetric(horizontal=18, vertical=11),
         border_radius=22,

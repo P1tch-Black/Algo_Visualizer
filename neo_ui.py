@@ -291,7 +291,7 @@ def neo_icon_button(icon, tooltip=None, on_click=None, accent=False, size=44):
 RAIL_COLOR = "#801414"
 RAIL_INK = "#F3ECE3"
 RAIL_ACTIVE_BG = "#F3ECE3"
-RAIL_ACTIVE_INK = "#801414"
+RAIL_ACTIVE_INK = "#811414"   # (not #801414: dark mode leaves it maroon)
 RAIL_HOVER = "#26FFFFFF"   # faint light tint under the mouse (15%)
 _nav_active = set()
 

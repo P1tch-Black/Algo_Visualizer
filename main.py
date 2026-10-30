@@ -14,6 +14,7 @@ from home_page import build_home
 from topics import TOPICS
 import neo_ui
 from theme import apply_theme, match_theme
+from splash import Splash, SPLASH_H, SPLASH_SHAPE, SPLASH_W
 from neo_ui import (
     BASE,
     DIVIDER,
@@ -33,16 +34,26 @@ WINDOW_TITLE = "AlgoLens - Data Structures & Algorithms Visualizer"
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Images")
 
 # Window/taskbar icon (replaces the Flet logo). Must be a .ico file.
-ICON_PATH = os.path.join(ASSETS_DIR, "app_icon.ico")
+ICON_PATH = os.path.join(ASSETS_DIR, "app_icon2.ico")
 
 # Put your logo's file name here, e.g. "algolens_logo.png".
 # Leave it as None to auto-detect: the first image with "logo" in its name,
 # otherwise the first image found in the Images folder.
-LOGO_FILE = None
+LOGO_FILE = "Logo2.png"
+
+# True: build every topic page behind the splash screen so each opens
+# instantly later. False: build pages when first opened (faster launch).
+PRELOAD_TOPICS = True
+
+# True: the splash is a frameless window with a see-through background, so
+# the ribbon picture's own soft edges show. False: the older way, where
+# Windows cuts the window to SPLASH_SHAPE (hard, jagged edges). Use False
+# only if the splash shows a black box around the ribbon on some PC.
+TRANSPARENT_SPLASH = True
 
 # Optional: a light-colored version of your logo to show in dark mode, e.g.
 # "logo_light.png" (in the Images folder). Leave as None to keep the same logo.
-LOGO_FILE_DARK = None
+LOGO_FILE_DARK = "Logo2.png"
 
 # ---------------------------------------------------------
 # Sidebar animation settings
@@ -251,9 +262,87 @@ def get_centered_position(width: int, height: int):
     return None, None
 
 
-def fine_tune_center_win32(title: str, timeout: float = 5.0):
-  if sys.platform != "win32":
+# ---------------------------------------------------------
+# Splash window shape (Windows). The app opens as a small window clipped to
+# the loading_screen.png outline, with no title bar. When loading is done,
+# the same window gets its title bar back and grows to the normal app size.
+# ---------------------------------------------------------
+GWL_STYLE = -16
+WS_OVERLAPPEDWINDOW = 0x00CF0000   # title bar, frame, min / max / close
+SWP_FLAGS = 0x0004 | 0x0010 | 0x0020   # keep order, don't activate, redraw frame
+
+
+def _window_scale(hwnd):
+  try:
+    return ctypes.windll.user32.GetDpiForWindow(hwnd) / 96.0
+  except Exception:
+    return 1.0
+
+
+def shape_as_splash(hwnd, shape):
+  """Remove the title bar and frame, size the window to the splash and clip
+  it to `shape` (corners as 0..1 fractions of the window)."""
+  if sys.platform != "win32" or not hwnd:
     return
+  try:
+    user32 = ctypes.windll.user32
+    gdi32 = ctypes.windll.gdi32
+    scale = _window_scale(hwnd)
+    w, h = round(SPLASH_W * scale), round(SPLASH_H * scale)
+    style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+    user32.SetWindowLongW(hwnd, GWL_STYLE, style & ~WS_OVERLAPPEDWINDOW)
+    work = wintypes.RECT()
+    user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work), 0)
+    x = work.left + ((work.right - work.left) - w) // 2
+    y = work.top + ((work.bottom - work.top) - h) // 2
+    user32.SetWindowPos(hwnd, 0, x, y, w, h, SWP_FLAGS)
+    points = [(round(px * w), round(py * h)) for px, py in shape]
+    array = (wintypes.POINT * len(points))(*points)
+    region = gdi32.CreatePolygonRgn(array, len(points), 1)
+    user32.SetWindowRgn(hwnd, region, True)   # Windows owns the region now
+  except Exception:
+    pass  # no shape: the splash still shows, just in a normal window
+
+
+def hide_window(hwnd):
+  if sys.platform == "win32" and hwnd:
+    try:
+      ctypes.windll.user32.ShowWindow(hwnd, 0)   # SW_HIDE
+    except Exception:
+      pass
+
+
+def restore_from_splash(hwnd):
+  """Give the window its normal frame back (it is hidden while this runs)."""
+  if sys.platform != "win32" or not hwnd:
+    return
+  try:
+    user32 = ctypes.windll.user32
+    user32.SetWindowRgn(hwnd, None, True)    # no more splash shape
+    style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+    user32.SetWindowLongW(hwnd, GWL_STYLE, style | WS_OVERLAPPEDWINDOW)
+    user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_FLAGS | 0x0002 | 0x0001)
+  except Exception:
+    pass
+
+
+def show_window(hwnd):
+  if sys.platform != "win32" or not hwnd:
+    return
+  try:
+    ctypes.windll.user32.ShowWindow(hwnd, 5)   # SW_SHOW
+    set_window_icon(hwnd)
+    style_title_bar(hwnd)
+  except Exception:
+    pass
+
+
+def fine_tune_center_win32(title: str, timeout: float = 5.0, splash_shape=None):
+  """Finds the window, sets its icon and title bar color, and centers it.
+  With splash_shape, it is shaped as the splash instead. Returns the window
+  handle (0 if it wasn't found)."""
+  if sys.platform != "win32":
+    return 0
   user32 = ctypes.windll.user32
   hwnd = 0
   deadline = time.time() + timeout
@@ -263,10 +352,13 @@ def fine_tune_center_win32(title: str, timeout: float = 5.0):
       break
     time.sleep(0.1)
   if not hwnd:
-    return
+    return 0
 
   set_window_icon(hwnd)
   style_title_bar(hwnd) 
+  if splash_shape:
+    shape_as_splash(hwnd, splash_shape)
+    return hwnd
 
   rect = wintypes.RECT()
   user32.GetWindowRect(hwnd, ctypes.byref(rect))
@@ -278,6 +370,7 @@ def fine_tune_center_win32(title: str, timeout: float = 5.0):
   y = work.top + ((work.bottom - work.top) - win_h) // 2
   if abs(x - rect.left) > 8 or abs(y - rect.top) > 8:
     user32.SetWindowPos(hwnd, 0, x, y, 0, 0, 0x0001 | 0x0004)
+  return hwnd
 
 
 # ---------------------------------------------------------
@@ -288,7 +381,7 @@ def fine_tune_center_win32(title: str, timeout: float = 5.0):
 VIEW_CONFIG = {t.NAME: (t.ICON, t.CONFIG) for t in TOPICS}
 
 
-def main(page: ft.Page):
+async def main(page: ft.Page):
   page.title = WINDOW_TITLE
   page.vertical_alignment = ft.MainAxisAlignment.CENTER
   page.horizontal_alignment = ft.CrossAxisAlignment.CENTER
@@ -309,18 +402,44 @@ def main(page: ft.Page):
 
   w_width = 1150
   w_height = 750
-  page.window.width = w_width
-  page.window.height = w_height
+  # The window opens as the small splash and grows to w_width x w_height
+  # when loading is done (open_main_window, near the end).
+  page.window.width = SPLASH_W
+  page.window.height = SPLASH_H
   page.window.resizable = True
-  # The launch size is also the smallest the window can be dragged to,
-  # so the layout never gets squeezed into an unusable size.
-  page.window.min_width = w_width
-  page.window.min_height = w_height
+  # While the splash shows the minimum is small; open_main_window sets it
+  # back to the launch size, so the layout never gets squeezed.
+  page.window.min_width = 300
+  page.window.min_height = 200
 
-  left, top = get_centered_position(w_width, w_height)
+  left, top = get_centered_position(SPLASH_W, SPLASH_H)
   if left is not None:
     page.window.left = left
     page.window.top = top
+  if TRANSPARENT_SPLASH:
+    # No title bar or frame, and nothing painted behind the splash: only
+    # the ribbon picture shows (open_main_window puts everything back).
+    page.window.frameless = True
+    page.window.bgcolor = ft.Colors.TRANSPARENT
+    page.bgcolor = ft.Colors.TRANSPARENT
+
+  # Splash / loading screen. main() is async on purpose: the awaits below
+  # let the window draw between loading stages (a plain function would keep
+  # the window frozen until everything is built, so the bar would jump).
+  splash = Splash(page, logo=find_logo_file())
+  splash.show()
+  window = {"hwnd": 0}
+  # Find the window (in a helper thread, so drawing isn't blocked), shape it
+  # as the splash, and only then show it.
+  window["hwnd"] = await asyncio.to_thread(
+      fine_tune_center_win32, WINDOW_TITLE, 5.0,
+      None if TRANSPARENT_SPLASH else SPLASH_SHAPE)
+  page.window.visible = True
+  page.update()
+  await asyncio.sleep(0.4)   # let the first frame draw
+  # The opening: the logo pops in, the ribbon unfolds, the texts follow.
+  await splash.play_intro()
+  await splash.step(0.05, "Starting up...")
 
   content_area = ft.Container(
       expand=True,
@@ -394,6 +513,7 @@ def main(page: ft.Page):
     else:
       waiting_restore.append(view_name)  # done once the window is shown
 
+  await splash.step(0.15, "Building the sidebar...")
   # Sidebar navigation
   nav_items = {}
   current = {"view": None, "token": 0, "shown": False}
@@ -1066,12 +1186,19 @@ def main(page: ft.Page):
     detail = " · ".join(x for x in (algo, lang) if x)
     return topic, detail
 
+  await splash.step(0.35, "Building Home...")
   views["Home"], refresh_home = build_home(
       VIEW_CONFIG, set_view,
       on_help=lambda: hooks["help"](),
       get_recent=recent_topic,
   )
   views["About"] = build_about()
+  if PRELOAD_TOPICS:
+    count = len(topics_by_name)
+    for i, name in enumerate(topics_by_name):
+      await splash.step(0.45 + 0.4 * i / count, f"Loading {name}...")
+      ensure_view(name)
+  await splash.step(0.88, "Restoring your settings...")
   # Open the page you were on last time (Home on the first launch).
   start_view = settings.get("view")
   if start_view not in views and start_view not in topics_by_name:
@@ -1139,18 +1266,52 @@ def main(page: ft.Page):
   )
   root = ft.Stack([base, outside_catcher, rail_holder, pill_layer],
                   expand=True)
+  if TRANSPARENT_SPLASH:
+    root.visible = False   # the window is see-through: show it at handoff
+  await splash.step(0.94, "Almost ready...")
   page.overlay.append(help_overlay)
   page.add(root)
   current["shown"] = True
   neo_ui.start_marquees(page)   # long placeholders slide to show their end
 
   # Saved settings that need the window on screen.
-  if settings.get("dark"):
+  # (With the see-through splash, dark mode is switched on at the handoff:
+  # switching now would paint the page color behind the ribbon.)
+  if settings.get("dark") and not TRANSPARENT_SPLASH:
     set_dark_mode(True)
   for view_name in waiting_restore:
     restore_page(view_name)
   waiting_restore.clear()
   page.update()
+
+  async def open_main_window():
+    """Loading is done: the splash window becomes the normal app window
+    (hidden for a moment while it changes, like Photoshop's splash)."""
+    hwnd = window["hwnd"]
+    hide_window(hwnd)
+    splash.remove()
+    if TRANSPARENT_SPLASH:
+      page.window.frameless = False   # the title bar and frame come back
+      page.window.bgcolor = neo_ui.BASE
+      page.bgcolor = neo_ui.BASE      # the page color again
+      root.visible = True
+      if settings.get("dark"):
+        set_dark_mode(True)           # recolors the page for dark mode too
+    else:
+      restore_from_splash(hwnd)
+    page.window.min_width = w_width
+    page.window.min_height = w_height
+    page.window.width = w_width
+    page.window.height = w_height
+    big_left, big_top = get_centered_position(w_width, w_height)
+    if big_left is not None:
+      page.window.left = big_left
+      page.window.top = big_top
+    page.update()
+    await asyncio.sleep(0.4)   # let the new size and the page settle
+    show_window(hwnd)
+
+  page.run_task(splash.finish, open_main_window)
 
   # Keyboard shortcuts for the topic pages (ignored while typing in a box):
   #   Space        play / pause
@@ -1197,15 +1358,6 @@ def main(page: ft.Page):
 
   page.on_keyboard_event = on_key
 
-  # Window was launched hidden: center it, then reveal it.
-  def center_then_show():
-    try:
-      fine_tune_center_win32(WINDOW_TITLE)
-    finally:
-      page.window.visible = True
-      page.update()
-
-  threading.Thread(target=center_then_show, daemon=True).start()
 
 
 if __name__ == "__main__":

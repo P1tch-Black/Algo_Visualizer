@@ -53,6 +53,37 @@ APP_ABOUT = (
     "lights up beside it, in Pseudocode, C, C++, Java or Python."
 )
 COURSE = "DSA Final Project"
+
+# Shown in the Help card's "Disclaimer & privacy" tab (also opened from the
+# About card). Keep it true to what the app does; update it if that changes.
+DISCLAIMER = [
+    "AlgoLens is a student project made for learning, as the final project "
+    "for our Data Structures and Algorithms course. It is not a commercial "
+    "product.",
+    "The drawings, step messages and code samples are simplified to make each "
+    "algorithm easy to follow. They are meant for studying and may differ "
+    "from the versions used in real software, so check them before using "
+    "them elsewhere.",
+    "AlgoLens is provided \"as is\", without warranty of any kind, under the "
+    "MIT License. Python, Flet and the other names mentioned in the app "
+    "belong to their owners; AlgoLens is not affiliated with them.",
+]
+PRIVACY = [
+    ("CLOUD_OFF_ROUNDED",
+     "AlgoLens works on your computer only. It has no accounts, no ads and "
+     "no tracking, and it does not send anything over the internet."),
+    ("SAVE_ROUNDED",
+     "It saves only your settings (theme, last page, speed and code "
+     "language) in a small file on this computer: AlgoLens\\settings.json "
+     "in your AppData folder on Windows, or ~/AlgoLens/settings.json on "
+     "macOS. Delete that file to go back to the defaults."),
+    ("EDIT_NOTE_ROUNDED",
+     "The values you type (numbers, list items, tree values) stay in the app "
+     "while it is open and are never saved or shared."),
+    ("GROUPS_ROUNDED",
+     "The names and photos on the About page belong to the AlgoLens team "
+     "and are shown only to credit the people who made the project."),
+]
 BUILT_WITH = "Python  ·  Flet"
 
 ADVISER_NAME = "Godofredo L. Jipus Jr."
@@ -346,6 +377,7 @@ def _about_card():
               ft.Container(height=2),
               ft.Row([_tag(i, t) for i, t in FACTS], wrap=True, spacing=10,
                      run_spacing=10),
+              _legal_link(),
           ],
           spacing=10,
           tight=True,
@@ -354,6 +386,33 @@ def _about_card():
       radius=24,
       expand=3,
   )
+
+
+# build_help_overlay puts its "open the Disclaimer & privacy tab" function
+# here (the About page is built first, so the link looks it up when clicked).
+_HOOKS = {"legal": None}
+
+
+def _legal_link():
+  """A small text link that opens the Disclaimer & privacy tab."""
+  link = ft.Container(
+      content=ft.Row(
+          [ft.Icon(_icon("POLICY_ROUNDED", "INFO_OUTLINE"), size=16,
+                   color=TEXT_MUTED),
+           ft.Text("Disclaimer & privacy", size=12.5, weight=ft.FontWeight.W_600,
+                   color=TEXT_MUTED)],
+          spacing=6, tight=True),
+      padding=ft.Padding.symmetric(vertical=4),
+      tooltip="Read the disclaimer and privacy notice",
+  )
+
+  async def on_click(e):
+    if _HOOKS["legal"]:
+      await _HOOKS["legal"]()
+
+  link.on_click = on_click
+  neo_ui.hand_cursor(link)
+  return ft.Row([link])
 
 
 def _adviser_card(on_meet_team):
@@ -1157,7 +1216,8 @@ def _key_cap(text):
 
 def build_help_overlay():
   """Returns (overlay, show, hide, is_open). Add `overlay` to page.overlay;
-  `await show()` / `await hide()` open or close it."""
+  `await show()` / `await hide()` open or close it. The card has two tabs:
+  Help & shortcuts, and Disclaimer & privacy (`await show("legal")`)."""
   state = {"open": False}
 
   def shortcut_row(keys, action):
@@ -1187,6 +1247,55 @@ def build_help_overlay():
 
   close_btn = neo_icon_button(_icon("CLOSE_ROUNDED"), "Close  (Esc)", size=36)
 
+  help_body = ft.Column(
+      [
+          section("KEYBOARD  (on the topic pages; not while typing)"),
+          ft.Column([shortcut_row(k, a) for k, a in SHORTCUTS],
+                    spacing=8, tight=True),
+          ft.Divider(height=8, color=DIVIDER),
+          section("TIPS"),
+          ft.Column([tip_row(i, t) for i, t in TIPS], spacing=10,
+                    tight=True),
+      ],
+      spacing=12,
+      tight=True,
+  )
+  legal_body = ft.Column(
+      [
+          section("DISCLAIMER"),
+          ft.Column([ft.Text(p, size=13, color=TEXT_PRIMARY)
+                     for p in DISCLAIMER], spacing=8, tight=True),
+          ft.Divider(height=8, color=DIVIDER),
+          section("PRIVACY"),
+          ft.Column([tip_row(i, t) for i, t in PRIVACY], spacing=10,
+                    tight=True),
+      ],
+      spacing=12,
+      tight=True,
+      visible=False,
+  )
+  title = ft.Text("Help & shortcuts", size=20, weight=ft.FontWeight.BOLD,
+                  color=TEXT_PRIMARY)
+  TABS = {"Help": ("help", "Help & shortcuts"),
+          "Disclaimer & privacy": ("legal", "Disclaimer & privacy")}
+
+  def show_tab(name):
+    key = "legal" if name in ("legal", "Disclaimer & privacy") else "help"
+    help_body.visible = key == "help"
+    legal_body.visible = key == "legal"
+    title.value = TABS["Disclaimer & privacy" if key == "legal" else "Help"][1]
+
+  tab_row, _get_tab = neo_ui.neo_chip_group(
+      list(TABS), "Help", lambda name: (show_tab(name), safe_update()))
+  tabs = neo_ui.segmented(tab_row, small=True)
+
+  def select_tab(name):
+    """Select a tab and its chip (like clicking it)."""
+    for chip in tab_row.controls:
+      if neo_ui.inner_content(chip).value == name:
+        chip.on_click(None)
+        return
+
   card = neo_card(
       ft.Column(
           [
@@ -1194,9 +1303,7 @@ def build_help_overlay():
                   [
                       ft.Column(
                           [
-                              ft.Text("Help & shortcuts", size=20,
-                                      weight=ft.FontWeight.BOLD,
-                                      color=TEXT_PRIMARY),
+                              title,
                               ft.Text(f"{APP_NAME} {APP_VERSION}", size=12,
                                       color=TEXT_MUTED),
                           ],
@@ -1208,14 +1315,10 @@ def build_help_overlay():
                   ],
                   vertical_alignment=ft.CrossAxisAlignment.START,
               ),
+              ft.Row([tabs]),
               ft.Divider(height=8, color=DIVIDER),
-              section("KEYBOARD  (on the topic pages; not while typing)"),
-              ft.Column([shortcut_row(k, a) for k, a in SHORTCUTS],
-                        spacing=8, tight=True),
-              ft.Divider(height=8, color=DIVIDER),
-              section("TIPS"),
-              ft.Column([tip_row(i, t) for i, t in TIPS], spacing=10,
-                        tight=True),
+              help_body,
+              legal_body,
           ],
           spacing=12,
           tight=True,
@@ -1244,8 +1347,10 @@ def build_help_overlay():
     except Exception:
       pass
 
-  async def show():
+  async def show(tab="help"):
+    select_tab("Disclaimer & privacy" if tab == "legal" else "Help")
     if state["open"]:
+      safe_update()
       return
     state["open"] = True
     overlay.visible = True
@@ -1270,4 +1375,5 @@ def build_help_overlay():
 
   overlay.on_click = on_close   # clicking the dimmed area closes it
   close_btn.on_click = on_close
+  _HOOKS["legal"] = lambda: show("legal")   # the About card's link
   return overlay, show, hide, lambda: state["open"]

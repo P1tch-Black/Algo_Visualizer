@@ -48,9 +48,12 @@ DARK = dict(
     TEXT_PRIMARY="#EDE6DC",
     TEXT_MUTED="#A39A8F",
     DIVIDER="#3D3935",
-    PRESSED_TEXT="#801414",   # selected items: the sidebar maroon (was #F06262)
+    # Red text and icons in dark mode (selected chips, highlighted code,
+    # complexity values, job titles, card icons...): a brighter red, because
+    # the sidebar maroon is hard to see on the dark background.
+    PRESSED_TEXT="#D21404",
     NAV_ICON="#CFC6BA",
-    CARD_ICON="#801414",      # Home/About icons: the sidebar maroon (was #F06262)
+    CARD_ICON="#D21404",      # Home/About icons (same red as the text)
     INSET_A="#211F1C",
     INSET_B="#2F2B28",
     INSET_BORDER="#3A3631",
@@ -90,11 +93,21 @@ def _swap(value, table):
   return value
 
 
-def _recolor_node(node, color_map, surface_map, shadow_map):
-  # Plain color properties
+def _text_table(color_map, src, dst):
+  """Like color_map, but red text follows PRESSED_TEXT. In light mode red
+  text and icons share one maroon, and the plain table sends that maroon to
+  CARD_ICON's dark value (maroon icons); text gets the brighter red."""
+  table = dict(color_map)
+  table[src["PRESSED_TEXT"].lower()] = dst["PRESSED_TEXT"]
+  return table
+
+
+def _recolor_node(node, color_map, surface_map, shadow_map, text_map=None):
+  # Plain color properties (text uses its own table, see _text_table)
+  is_text = isinstance(node, ft.Text) and text_map is not None
   for attr in ("color", "inactive_color"):
     old = getattr(node, attr, None)
-    new = _swap(old, color_map)
+    new = _swap(old, text_map if is_text else color_map)
     if new != old:
       setattr(node, attr, new)
 
@@ -156,7 +169,7 @@ def _recolor_node(node, color_map, surface_map, shadow_map):
       node.hint_style = ft.TextStyle(color=new, size=hint.size)
 
 
-def _recolor_tree(roots, color_map, surface_map, shadow_map):
+def _recolor_tree(roots, color_map, surface_map, shadow_map, text_map=None):
   seen = set()
   stack = list(roots)
   while stack:
@@ -167,7 +180,7 @@ def _recolor_tree(roots, color_map, surface_map, shadow_map):
       continue
     seen.add(id(node))
     try:
-      _recolor_node(node, color_map, surface_map, shadow_map)
+      _recolor_node(node, color_map, surface_map, shadow_map, text_map)
     except Exception:
       pass  # never let one odd control break the whole switch
     content = getattr(node, "content", None)
@@ -200,7 +213,8 @@ def apply_theme(mode, page, roots):
   neo_ui.INSET_GRADIENT = [dst["INSET_A"], dst["INSET_B"]]
 
   # 2) Everything that already exists.
-  _recolor_tree(roots, color_map, surface_map, shadow_map)
+  _recolor_tree(roots, color_map, surface_map, shadow_map,
+                _text_table(color_map, src, dst))
 
   page.bgcolor = dst["BASE"]
   _state["mode"] = mode
@@ -213,11 +227,13 @@ def match_theme(roots):
   Doesn't update the page; the caller does that."""
   if _state["mode"] != "dark":
     return  # everything is built with the light colors already
+  color_map = _table(_COLOR_ROLES, LIGHT, DARK)
   _recolor_tree(
       roots,
-      _table(_COLOR_ROLES, LIGHT, DARK),
+      color_map,
       _table(_SURFACE_ROLES, LIGHT, DARK),
       _table(_SHADOW_ROLES, LIGHT, DARK),
+      _text_table(color_map, LIGHT, DARK),
   )
 
 

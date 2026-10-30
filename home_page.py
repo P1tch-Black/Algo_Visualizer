@@ -51,7 +51,8 @@ CARD_BLURB_SIZE = 14     # the description
 HERO_COLOR = "#801414"
 HERO_TEXT = "#FAF4EC"
 HERO_SUBTEXT = "#EBDDD3"
-HERO_BUTTON_INK = "#801414"   # dark maroon on the cream button, both themes
+HERO_BUTTON_INK = "#811414"   # maroon on the cream button, both themes
+                              # (not #801414, which dark mode turns light red)
 HERO_PANEL = "#29000000"      # the darker box behind the little bar chart
 HERO_BARS = [40, 65, 30, 85, 55, 100, 45, 75, 60]   # % heights
 HERO_BAR_HIGHLIGHT = (3, 4)   # these two are "being compared"

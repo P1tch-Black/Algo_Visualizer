@@ -1328,6 +1328,17 @@ async def main(page: ft.Page):
     if name == "f1":
       await show_help()
       return
+    # Ctrl + / Ctrl - / Ctrl 0: bigger, smaller or 100% code (any page, also
+    # while typing; browsers use the same keys for zoom).
+    if getattr(e, "ctrl", False) and not getattr(e, "alt", False):
+      zoom_keys = {"=": 1, "+": 1, "numpadadd": 1, "add": 1,
+                   "-": -1, "numpadsubtract": -1, "subtract": -1, "minus": -1}
+      if name in zoom_keys:
+        neo_ui.zoom_code_by(zoom_keys[name])
+        return
+      if name in ("0", "numpad0", "digit0"):
+        neo_ui.set_code_zoom(neo_ui.CODE_ZOOM_DEFAULT)
+        return
     if neo_ui.is_typing():
       return
     if any(getattr(e, m, False) for m in ("ctrl", "alt", "meta")):

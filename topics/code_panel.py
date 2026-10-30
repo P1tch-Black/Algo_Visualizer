@@ -75,6 +75,19 @@ class CodePanel:
                            expand=True)
     self.box = neo_inset(self.lines, padding=12, width=width)
     self.splitter = self._make_splitter(splitter_width)
+    self.text = ""
+    self.comment_mark = None
+    neo_ui.on_code_zoom(self._rezoom)   # the − / + buttons in the header
+
+  def _row_height(self):
+    return round(ROW_HEIGHT * neo_ui.code_zoom())
+
+  def _rezoom(self):
+    """Redraw the listing at the new zoom, keeping the highlight."""
+    active = self.active
+    self.set_code(self.text, self.comment_mark)
+    self.highlight_lines(active)
+    _safe_update(self.lines)
 
   # ------------------------------------------------------------ code text
   def _make_row(self, number, text, comment_mark):
@@ -83,14 +96,15 @@ class CodePanel:
       at = text.find(comment_mark)
       if at != -1:
         code, comment = text[:at], text[at:]
+    zoom = neo_ui.code_zoom()
     code_text = ft.Text(
-        code if code else " ", size=12.5, no_wrap=True,
+        code if code else " ", size=round(12.5 * zoom, 1), no_wrap=True,
         color=neo_ui.TEXT_PRIMARY, font_family=CODE_FONT,
     )
     parts = [code_text]
     if comment:
       parts.append(ft.Text(
-          comment, size=12.5, no_wrap=True, italic=True,
+          comment, size=round(12.5 * zoom, 1), no_wrap=True, italic=True,
           color=neo_ui.TEXT_MUTED, font_family=CODE_FONT,
       ))
     # Thin bar at the left edge; colored only on the highlighted line(s).
@@ -101,7 +115,7 @@ class CodePanel:
             [
                 mark,
                 ft.Text(
-                    str(number), width=26, size=12,
+                    str(number), width=round(26 * zoom), size=round(12 * zoom, 1),
                     color=neo_ui.TEXT_MUTED, font_family=CODE_FONT,
                     text_align=ft.TextAlign.RIGHT,
                 ),
@@ -111,13 +125,14 @@ class CodePanel:
         ),
         padding=ft.Padding.only(left=0, right=6, top=2, bottom=2),
         border_radius=6,
-        height=ROW_HEIGHT,
+        height=self._row_height(),
         alignment=ft.Alignment(-1, 0),
     )
     return row, code_text, mark
 
   def set_code(self, text, comment_mark=None):
     """Show a new listing (no line highlighted)."""
+    self.text, self.comment_mark = text, comment_mark
     self.rows, self.code_texts, self.marks = [], [], []
     for number, line in enumerate(text.split("\n"), start=1):
       row, code_text, mark = self._make_row(number, line, comment_mark)
@@ -167,7 +182,7 @@ class CodePanel:
     # it is shown, and Flet can't scroll a control that isn't on the page.
     if len(self.rows) <= SCROLL_FROM or not _on_page(self.lines):
       return
-    offset = max(0, (number - 3) * ROW_HEIGHT)
+    offset = max(0, (number - 3) * self._row_height())
     try:
       result = self.lines.scroll_to(offset=offset, duration=150)
     except Exception:

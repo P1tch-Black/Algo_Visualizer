@@ -198,18 +198,22 @@ def build(page):
 
   def make_code_row(number, text):
     # [accent bar | line number | code]; the bar shows on the current line.
+    # Sizes follow the code zoom (the − / + buttons in the code header).
+    zoom = neo_ui.code_zoom()
     return ft.Container(
         content=ft.Row(
             [
                 ft.VerticalDivider(width=3, thickness=3,
                                   color=ft.Colors.TRANSPARENT),
                 ft.Text(
-                    str(number), width=26, size=12,
+                    str(number), width=round(26 * zoom),
+                    size=round(12 * zoom, 1),
                     color=neo_ui.TEXT_MUTED, font_family=CODE_FONT,
                     text_align=ft.TextAlign.RIGHT,
                 ),
                 ft.Text(
-                    text if text else " ", size=12.5, no_wrap=True,
+                    text if text else " ", size=round(12.5 * zoom, 1),
+                    no_wrap=True,
                     color=neo_ui.TEXT_PRIMARY, font_family=CODE_FONT,
                 ),
             ],
@@ -217,7 +221,7 @@ def build(page):
         ),
         padding=ft.Padding.only(left=0, right=6, top=2, bottom=2),
         border_radius=6,
-        height=CODE_ROW_HEIGHT,
+        height=round(CODE_ROW_HEIGHT * zoom),
         alignment=ft.Alignment(-1, 0),
     )
 
@@ -275,7 +279,7 @@ def build(page):
     the top of the box. Short listings fit in the box and never scroll."""
     if len(code_rows) <= CODE_SCROLL_FROM or not _on_page(code_lines):
       return
-    offset = max(0, (number - 5) * CODE_ROW_HEIGHT)
+    offset = max(0, (number - 5) * round(CODE_ROW_HEIGHT * neo_ui.code_zoom()))
     try:
       result = code_lines.scroll_to(offset=offset, duration=150)
     except Exception:
@@ -305,6 +309,12 @@ def build(page):
     st["lang"] = name
     render_code()
     page.update()
+
+  def on_zoom():
+    render_code()   # rebuilds the rows at the new size, keeps the line
+    _safe_update(code_lines)
+
+  neo_ui.on_code_zoom(on_zoom)
 
   lang_row, _get_language = neo_chip_group(
       logic.LANGUAGE_NAMES, selected=st["lang"], on_change=on_language

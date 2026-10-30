@@ -1051,6 +1051,88 @@ DOCK_BUTTON = 38        # the other round buttons in the dock
 DOCK_SLIDER_WIDTH = 90   # the sliders in the dock (Speed, Size, Nodes…)
 
 
+# ---------------------------------------------------------
+# Code zoom: the − 100% + control in the code card's header. One zoom level
+# for every page (zooming on one topic zooms them all). Code panels call
+# on_code_zoom(redraw) to be told, and size their text with code_zoom().
+# ---------------------------------------------------------
+CODE_ZOOM_LEVELS = (0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6)
+CODE_ZOOM_DEFAULT = 2          # index of 1.0 (100%)
+_code_zoom = {"i": CODE_ZOOM_DEFAULT, "listeners": [], "controls": []}
+
+
+def code_zoom():
+  """The current code zoom (1.0 = 100%)."""
+  return CODE_ZOOM_LEVELS[_code_zoom["i"]]
+
+
+def on_code_zoom(redraw):
+  """Call redraw() whenever the code zoom changes."""
+  _code_zoom["listeners"].append(redraw)
+
+
+def set_code_zoom(index):
+  index = max(0, min(len(CODE_ZOOM_LEVELS) - 1, index))
+  if index == _code_zoom["i"]:
+    return
+  _code_zoom["i"] = index
+  for redraw in _code_zoom["listeners"]:
+    try:
+      redraw()
+    except Exception:
+      pass   # one page failing to redraw shouldn't stop the others
+  for refresh in _code_zoom["controls"]:
+    refresh()
+
+
+def zoom_code_by(step):
+  """One step bigger (+1) or smaller (-1); used by Ctrl + / Ctrl -."""
+  set_code_zoom(_code_zoom["i"] + step)
+
+
+def code_zoom_control():
+  """[−] 100% [+]: smaller / bigger code. Click the percentage to reset.
+  The buttons fade at the smallest (80%) and largest (160%) sizes."""
+  def small_button(icon, fallback, tip, step):
+    btn = ft.Container(
+        content=ft.Icon(_icon(icon, fallback), size=15, color=TEXT_PRIMARY),
+        width=24, height=24, border_radius=12,
+        alignment=ft.Alignment(0, 0), tooltip=tip,
+        on_click=lambda e: set_code_zoom(_code_zoom["i"] + step),
+    )
+    add_press_effect(btn)
+    return hand_cursor(btn)
+
+  minus = small_button("ZOOM_OUT_ROUNDED", "REMOVE", "Smaller code  (Ctrl -)",
+                       -1)
+  plus = small_button("ZOOM_IN_ROUNDED", "ADD", "Bigger code  (Ctrl +)", +1)
+  percent = ft.Container(
+      content=ft.Text("100%", size=11.5, weight=ft.FontWeight.W_600,
+                      color=TEXT_MUTED, no_wrap=True),
+      width=36, alignment=ft.Alignment(0, 0),
+      tooltip="Code size (click or Ctrl 0 to reset to 100%)",
+      on_click=lambda e: set_code_zoom(CODE_ZOOM_DEFAULT),
+  )
+  hand_cursor(percent)
+  track = ft.Container(
+      content=ft.Row([minus, percent, plus], spacing=0, tight=True,
+                     vertical_alignment=ft.CrossAxisAlignment.CENTER),
+      padding=2, border_radius=14,
+  )
+  make_inset(track)
+
+  def refresh():
+    i = _code_zoom["i"]
+    inner_content(percent).value = f"{round(code_zoom() * 100)}%"
+    minus.opacity = 0.35 if i == 0 else 1
+    plus.opacity = 0.35 if i == len(CODE_ZOOM_LEVELS) - 1 else 1
+    _safe_update(track)
+
+  _code_zoom["controls"].append(refresh)
+  refresh()
+  return track
+
+
 def compact_button(btn, label=None):
   """Make a neo_button an icon-only round button (its text moves into the
   tooltip). Keeps its click handler."""
@@ -1246,6 +1328,7 @@ def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
           ft.Text("Code", size=14, weight=ft.FontWeight.BOLD,
                   color=TEXT_PRIMARY),
           ft.Container(expand=True),
+          code_zoom_control(),
           segmented(lang_row, small=True),
       ],
       spacing=8,

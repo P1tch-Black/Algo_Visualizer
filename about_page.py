@@ -114,30 +114,31 @@ def _icon(name, fallback="CIRCLE"):
 TEAM = [
     ("Frontend", "PALETTE_ROUNDED", [
         ("Dave John Ferras",
-         "Lead Frontend Developer · UI/UX Design & Integration"),
+         "Project Lead · Lead Frontend Developer, UI/UX Design & Integration"),
         ("Vensiel Rabaya",
-         "Frontend Developer · Brand Identity & Splash Screen Design"),
+         "Brand Identity Designer · Logo, App Icon & Visual Identity"),
         ("Dyanna Rose Laurencio",
-         "Frontend Developer · Brand Identity & Splash Screen Design"),
+         "Frontend Developer · Splash Screen Design & Animation"),
     ]),
     ("Backend", "MEMORY_ROUNDED", [
+        ("Eleija Ganal",
+         "Backend Lead · Sorting Algorithms & Queue Operations"),
         ("Alexa Thea Deleña",
          "Backend Developer · Linear Data Structures (Linked List & Stacks)"),
         ("Ralph Vincent Fuerzas",
          "Backend Developer · Graph & Tree Algorithms "
          "(Dijkstra's, Prim's, Kruskal's & Traversals)"),
-        ("Eleija Ganal",
-         "Backend Developer · Sorting Algorithms & Queue Operations"),
     ]),
     ("QA", "VERIFIED_ROUNDED", [
+        ("Drew Justin Bantan",
+         "QA Lead · Functional Testing & Quality Control"),
         ("Rud Christian Tiu",
          "QA / QC Tester · Functional Testing & Quality Control"),
         ("Aron Jorda", "QA / QC Tester · Functional Testing & Quality Control"),
-        ("Drew Justin Bantan",
-         "QA / QC Tester · Functional Testing & Quality Control"),
     ]),
     ("Documentation", "DESCRIPTION_ROUNDED", [
-        ("Missie Tulo", "Technical Writer · Project Documentation"),
+        ("Missie Tulo",
+         "Documentation Lead · Research Paper & Project Documentation"),
     ]),
 ]
 
@@ -145,17 +146,19 @@ TEAM = [
 # small card), "bio" (a paragraph on the enlarged card) and "favorite"
 # (their favorite topic) when the team sends them. Empty = a placeholder.
 MEMBER_INFO = {
-    "Dave John Ferras": dict(worked=["UI/UX design", "Integration"]),
-    "Vensiel Rabaya": dict(worked=["Logo", "Splash screen"]),
-    "Dyanna Rose Laurencio": dict(worked=["Logo", "Splash screen"]),
+    "Dave John Ferras": dict(worked=["Project lead", "UI/UX design",
+                                     "Integration"]),
+    "Vensiel Rabaya": dict(worked=["Logo", "App icon", "Brand identity"]),
+    "Dyanna Rose Laurencio": dict(worked=["Splash screen", "Animation"]),
     "Alexa Thea Deleña": dict(worked=["Linked List", "Stacks"]),
     "Ralph Vincent Fuerzas": dict(worked=["Dijkstra's", "Prim's",
                                            "Kruskal's", "Trees"]),
-    "Eleija Ganal": dict(worked=["Sorting", "Queues"]),
-    "Missie Tulo": dict(worked=["Documentation"]),
+    "Eleija Ganal": dict(worked=["Backend lead", "Sorting", "Queues"]),
+    "Missie Tulo": dict(worked=["Documentation lead", "Research paper"]),
     "Rud Christian Tiu": dict(worked=["Testing", "Quality control"]),
     "Aron Jorda": dict(worked=["Testing", "Quality control"]),
-    "Drew Justin Bantan": dict(worked=["Testing", "Quality control"]),
+    "Drew Justin Bantan": dict(worked=["QA lead", "Testing",
+                                       "Quality control"]),
 }
 # The "N members" tag counts TEAM, so it stays right when the team changes.
 FACTS[-1] = ("PEOPLE_ALT_ROUNDED",

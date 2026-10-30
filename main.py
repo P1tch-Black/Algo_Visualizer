@@ -33,16 +33,16 @@ WINDOW_TITLE = "AlgoLens - Data Structures & Algorithms Visualizer"
 ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Images")
 
 # Window/taskbar icon (replaces the Flet logo). Must be a .ico file.
-ICON_PATH = os.path.join(ASSETS_DIR, "app_icon.ico")
+ICON_PATH = os.path.join(ASSETS_DIR, "app_icon2.ico")
 
 # Put your logo's file name here, e.g. "algolens_logo.png".
 # Leave it as None to auto-detect: the first image with "logo" in its name,
 # otherwise the first image found in the Images folder.
-LOGO_FILE = None
+LOGO_FILE = "Logo2.png"
 
 # Optional: a light-colored version of your logo to show in dark mode, e.g.
 # "logo_light.png" (in the Images folder). Leave as None to keep the same logo.
-LOGO_FILE_DARK = None
+LOGO_FILE_DARK = "Logo2.png"
 
 # ---------------------------------------------------------
 # Sidebar animation settings

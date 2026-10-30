@@ -14,6 +14,6 @@ Not every page has every handle (for example, Stacks has no algorithm
 picker or playback bar).
 """
 
-from . import dijkstra, linked_list, queues, sorting, stacks, trees
+from . import graphs, linked_list, queues, sorting, stacks, trees
 
-TOPICS = [sorting, linked_list, stacks, queues, trees, dijkstra]
+TOPICS = [sorting, linked_list, stacks, queues, trees, graphs]

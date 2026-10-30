@@ -10,6 +10,8 @@ classmates can import it and plug their logic into the layout:
     handles["viz_area"].content = my_drawing
 """
 
+import asyncio
+
 import flet as ft
 
 # ---------------------------------------------------------
@@ -627,11 +629,75 @@ async def _marquee_loop():
 
 
 def start_marquees(page):
-  """Start the sliding hints (call once, after the app is on the page)."""
+  """Start the sliding hints (call once, after the app is on the page).
+  Also starts keeping the Play / Pause buttons' icons in step."""
   try:
     page.run_task(_marquee_loop)
   except Exception:
     pass  # no background tasks here: hints just stay cut off
+  try:
+    page.run_task(_play_pause_loop)
+  except Exception:
+    pass  # the icon still flips when the button itself is clicked
+
+
+# ---------------------------------------------------------
+# Play / Pause: one button, like a music player. It shows Play while the
+# page is stopped and Pause while it runs; a click does the page's own
+# play or pause. A small loop keeps the icon right when a run starts or
+# ends some other way (Space key, Push / Insert buttons, reaching the end).
+# ---------------------------------------------------------
+_play_pause_buttons = []   # (button, handles)
+PLAY_PAUSE_CHECK = 0.12    # seconds between icon checks
+
+
+def _is_running(handles):
+  try:
+    return bool(handles.get("is_running", lambda: False)())
+  except Exception:
+    return False
+
+
+def _show_play_pause(button, running):
+  """Pause icon while running, Play icon otherwise."""
+  if button.data == running:
+    return False
+  button.data = running
+  _set_icon(inner_content(button), ft.Icons.PAUSE_ROUNDED if running
+            else ft.Icons.PLAY_ARROW_ROUNDED)
+  button.tooltip = "Pause  (Space)" if running else "Play  (Space)"
+  return True
+
+
+def play_pause_button(handles):
+  """The dock's round Play / Pause button for a topic page."""
+  button = neo_icon_button(ft.Icons.PLAY_ARROW_ROUNDED, "Play  (Space)",
+                           accent=True)
+  button.data = False   # showing Play
+
+  async def on_click(e):
+    pb = handles["playback"]
+    running = _is_running(handles)
+    target = pb["pause"] if running else pb["play"]
+    _show_play_pause(button, not running)   # flip right away
+    _safe_update(button)
+    result = target.on_click(e) if target.on_click else None
+    if asyncio.iscoroutine(result):
+      await result
+    if _show_play_pause(button, _is_running(handles)):
+      _safe_update(button)   # e.g. Play did nothing (no operation picked)
+
+  button.on_click = on_click
+  _play_pause_buttons.append((button, handles))
+  return button
+
+
+async def _play_pause_loop():
+  while True:
+    await asyncio.sleep(PLAY_PAUSE_CHECK)
+    for button, handles in _play_pause_buttons:
+      if _show_play_pause(button, _is_running(handles)):
+        _safe_update(button)
 
 
 # ---------------------------------------------------------
@@ -1208,7 +1274,11 @@ def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
 
   # ---- dock
   pb = handles["playback"]
-  play = pb["play"]
+  # One Play / Pause button, like a music player (see play_pause_button).
+  # The page's own play and pause buttons stay in handles["playback"] (the
+  # page sets their clicks, and the Space key uses them) but aren't shown.
+  play = play_pause_button(handles)
+  pb["play_pause"] = play
   play.width = play.height = PLAY_SIZE
   play.border_radius = PLAY_SIZE / 2
   play.border = ft.Border.all(4, BASE)     # sits in the dock like a socket
@@ -1248,7 +1318,7 @@ def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
 
   # (a page with no inputs, like Graphs, gets no divider in front)
   left_pill = pill(list(actions) + ([_rule()] if actions else [])
-                   + [pb["reset"], pb["pause"]])
+                   + [pb["reset"]])
   right_pill = pill(right_items)
   dock = ft.Container(
       # wrap: on a narrow window (or with the sidebar pinned open) the

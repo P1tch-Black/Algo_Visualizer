@@ -10,6 +10,8 @@ classmates can import it and plug their logic into the layout:
     handles["viz_area"].content = my_drawing
 """
 
+import asyncio
+
 import flet as ft
 
 # ---------------------------------------------------------
@@ -627,11 +629,75 @@ async def _marquee_loop():
 
 
 def start_marquees(page):
-  """Start the sliding hints (call once, after the app is on the page)."""
+  """Start the sliding hints (call once, after the app is on the page).
+  Also starts keeping the Play / Pause buttons' icons in step."""
   try:
     page.run_task(_marquee_loop)
   except Exception:
     pass  # no background tasks here: hints just stay cut off
+  try:
+    page.run_task(_play_pause_loop)
+  except Exception:
+    pass  # the icon still flips when the button itself is clicked
+
+
+# ---------------------------------------------------------
+# Play / Pause: one button, like a music player. It shows Play while the
+# page is stopped and Pause while it runs; a click does the page's own
+# play or pause. A small loop keeps the icon right when a run starts or
+# ends some other way (Space key, Push / Insert buttons, reaching the end).
+# ---------------------------------------------------------
+_play_pause_buttons = []   # (button, handles)
+PLAY_PAUSE_CHECK = 0.12    # seconds between icon checks
+
+
+def _is_running(handles):
+  try:
+    return bool(handles.get("is_running", lambda: False)())
+  except Exception:
+    return False
+
+
+def _show_play_pause(button, running):
+  """Pause icon while running, Play icon otherwise."""
+  if button.data == running:
+    return False
+  button.data = running
+  _set_icon(inner_content(button), ft.Icons.PAUSE_ROUNDED if running
+            else ft.Icons.PLAY_ARROW_ROUNDED)
+  button.tooltip = "Pause  (Space)" if running else "Play  (Space)"
+  return True
+
+
+def play_pause_button(handles):
+  """The dock's round Play / Pause button for a topic page."""
+  button = neo_icon_button(ft.Icons.PLAY_ARROW_ROUNDED, "Play  (Space)",
+                           accent=True)
+  button.data = False   # showing Play
+
+  async def on_click(e):
+    pb = handles["playback"]
+    running = _is_running(handles)
+    target = pb["pause"] if running else pb["play"]
+    _show_play_pause(button, not running)   # flip right away
+    _safe_update(button)
+    result = target.on_click(e) if target.on_click else None
+    if asyncio.iscoroutine(result):
+      await result
+    if _show_play_pause(button, _is_running(handles)):
+      _safe_update(button)   # e.g. Play did nothing (no operation picked)
+
+  button.on_click = on_click
+  _play_pause_buttons.append((button, handles))
+  return button
+
+
+async def _play_pause_loop():
+  while True:
+    await asyncio.sleep(PLAY_PAUSE_CHECK)
+    for button, handles in _play_pause_buttons:
+      if _show_play_pause(button, _is_running(handles)):
+        _safe_update(button)
 
 
 # ---------------------------------------------------------
@@ -985,6 +1051,88 @@ DOCK_BUTTON = 38        # the other round buttons in the dock
 DOCK_SLIDER_WIDTH = 90   # the sliders in the dock (Speed, Size, Nodes…)
 
 
+# ---------------------------------------------------------
+# Code zoom: the − 100% + control in the code card's header. One zoom level
+# for every page (zooming on one topic zooms them all). Code panels call
+# on_code_zoom(redraw) to be told, and size their text with code_zoom().
+# ---------------------------------------------------------
+CODE_ZOOM_LEVELS = (0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6)
+CODE_ZOOM_DEFAULT = 2          # index of 1.0 (100%)
+_code_zoom = {"i": CODE_ZOOM_DEFAULT, "listeners": [], "controls": []}
+
+
+def code_zoom():
+  """The current code zoom (1.0 = 100%)."""
+  return CODE_ZOOM_LEVELS[_code_zoom["i"]]
+
+
+def on_code_zoom(redraw):
+  """Call redraw() whenever the code zoom changes."""
+  _code_zoom["listeners"].append(redraw)
+
+
+def set_code_zoom(index):
+  index = max(0, min(len(CODE_ZOOM_LEVELS) - 1, index))
+  if index == _code_zoom["i"]:
+    return
+  _code_zoom["i"] = index
+  for redraw in _code_zoom["listeners"]:
+    try:
+      redraw()
+    except Exception:
+      pass   # one page failing to redraw shouldn't stop the others
+  for refresh in _code_zoom["controls"]:
+    refresh()
+
+
+def zoom_code_by(step):
+  """One step bigger (+1) or smaller (-1); used by Ctrl + / Ctrl -."""
+  set_code_zoom(_code_zoom["i"] + step)
+
+
+def code_zoom_control():
+  """[−] 100% [+]: smaller / bigger code. Click the percentage to reset.
+  The buttons fade at the smallest (80%) and largest (160%) sizes."""
+  def small_button(icon, fallback, tip, step):
+    btn = ft.Container(
+        content=ft.Icon(_icon(icon, fallback), size=15, color=TEXT_PRIMARY),
+        width=24, height=24, border_radius=12,
+        alignment=ft.Alignment(0, 0), tooltip=tip,
+        on_click=lambda e: set_code_zoom(_code_zoom["i"] + step),
+    )
+    add_press_effect(btn)
+    return hand_cursor(btn)
+
+  minus = small_button("ZOOM_OUT_ROUNDED", "REMOVE", "Smaller code  (Ctrl -)",
+                       -1)
+  plus = small_button("ZOOM_IN_ROUNDED", "ADD", "Bigger code  (Ctrl +)", +1)
+  percent = ft.Container(
+      content=ft.Text("100%", size=11.5, weight=ft.FontWeight.W_600,
+                      color=TEXT_MUTED, no_wrap=True),
+      width=36, alignment=ft.Alignment(0, 0),
+      tooltip="Code size (click or Ctrl 0 to reset to 100%)",
+      on_click=lambda e: set_code_zoom(CODE_ZOOM_DEFAULT),
+  )
+  hand_cursor(percent)
+  track = ft.Container(
+      content=ft.Row([minus, percent, plus], spacing=0, tight=True,
+                     vertical_alignment=ft.CrossAxisAlignment.CENTER),
+      padding=2, border_radius=14,
+  )
+  make_inset(track)
+
+  def refresh():
+    i = _code_zoom["i"]
+    inner_content(percent).value = f"{round(code_zoom() * 100)}%"
+    minus.opacity = 0.35 if i == 0 else 1
+    plus.opacity = 0.35 if i == len(CODE_ZOOM_LEVELS) - 1 else 1
+    _safe_update(track)
+
+  _code_zoom["controls"].append(refresh)
+  refresh()
+  return track
+
+
 def compact_button(btn, label=None):
   """Make a neo_button an icon-only round button (its text moves into the
   tooltip). Keeps its click handler."""
@@ -1180,6 +1328,7 @@ def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
           ft.Text("Code", size=14, weight=ft.FontWeight.BOLD,
                   color=TEXT_PRIMARY),
           ft.Container(expand=True),
+          code_zoom_control(),
           segmented(lang_row, small=True),
       ],
       spacing=8,
@@ -1208,7 +1357,11 @@ def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
 
   # ---- dock
   pb = handles["playback"]
-  play = pb["play"]
+  # One Play / Pause button, like a music player (see play_pause_button).
+  # The page's own play and pause buttons stay in handles["playback"] (the
+  # page sets their clicks, and the Space key uses them) but aren't shown.
+  play = play_pause_button(handles)
+  pb["play_pause"] = play
   play.width = play.height = PLAY_SIZE
   play.border_radius = PLAY_SIZE / 2
   play.border = ft.Border.all(4, BASE)     # sits in the dock like a socket
@@ -1229,6 +1382,11 @@ def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
                  ft.Text("Speed", size=12, color=TEXT_MUTED),
                  handles["speed_box"]]
   for label, box in sliders:
+    # Every dock slider shows its value in a bubble while dragged, like
+    # Speed (Capacity, Size, Nodes...). Needs the slider's divisions set.
+    slider = box.content
+    if getattr(slider, "label", None) is None:
+      slider.label = "{value}"
     right_items += [ft.Text(label, size=12, color=TEXT_MUTED), box]
 
   def pill(items):
@@ -1243,7 +1401,7 @@ def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
 
   # (a page with no inputs, like Graphs, gets no divider in front)
   left_pill = pill(list(actions) + ([_rule()] if actions else [])
-                   + [pb["reset"], pb["pause"]])
+                   + [pb["reset"]])
   right_pill = pill(right_items)
   dock = ft.Container(
       # wrap: on a narrow window (or with the sidebar pinned open) the

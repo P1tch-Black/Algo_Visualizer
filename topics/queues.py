@@ -60,6 +60,15 @@ LEGEND = [
 MARK_HEIGHT = 54    # FRONT / REAR labels above the slots
 SLOT_HEIGHT = 54
 INDEX_HEIGHT = 18
+END_WIDTH = 70      # the OUT / IN arrows at both ends
+
+# The drawing is drawn DRAW_SCALE x the sizes above (1.25 = 25% larger), to
+# use the stage. Everything (slots, arrows, labels, gaps) grows together, so
+# the layout stays the same. If a big queue wouldn't fit the stage's width at
+# that size, it is drawn a bit smaller (never below MIN_SCALE).
+DRAW_SCALE = 1.25
+MIN_SCALE = 1.0
+WINDOW_MIN_WIDTH = 1150   # main.py never lets the window get narrower
 
 
 def _icon(name, fallback="ARROW_BACK_ROUNDED"):
@@ -113,6 +122,25 @@ def build(page):
   drawing = ft.Column([], spacing=18, expand=True,
                       horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                       alignment=ft.MainAxisAlignment.CENTER)
+  scale = {"v": DRAW_SCALE}
+
+  def z(size):
+    """A size scaled for the drawing (see DRAW_SCALE)."""
+    return round(size * scale["v"], 1)
+
+  def fit_scale(capacity):
+    """DRAW_SCALE, or less if the queue would be wider than the stage. The
+    stage is the window minus the side padding and the code card."""
+    width, _font = _slot_size(capacity)
+    natural = 2 * END_WIDTH + capacity * width + (capacity + 1) * 4
+    # (while the splash shows, the window is splash-sized: use the size the
+    # app opens at instead)
+    win_w = max(getattr(page, "width", None)
+                or getattr(page.window, "width", None) or 0, WINDOW_MIN_WIDTH)
+    code_w = code.box.width if isinstance(getattr(code.box, "width", None),
+                                          (int, float)) else CODE_PANEL_WIDTH
+    room = max(300, win_w - 100 - code_w - 40)
+    return max(MIN_SCALE, min(DRAW_SCALE, room / natural))
 
   def marker(i, n):
     """FRONT / REAR label and arrow above slot i."""
@@ -121,12 +149,12 @@ def build(page):
       return None
     parts = []
     if front:
-      parts.append(ft.Text("FRONT", size=11, weight=ft.FontWeight.BOLD,
+      parts.append(ft.Text("FRONT", size=z(11), weight=ft.FontWeight.BOLD,
                            color=neo_ui.PRESSED_TEXT))
     if rear:
-      parts.append(ft.Text("REAR", size=11, weight=ft.FontWeight.BOLD,
+      parts.append(ft.Text("REAR", size=z(11), weight=ft.FontWeight.BOLD,
                            color=neo_ui.TEXT_PRIMARY))
-    parts.append(ft.Icon(_icon("ARROW_DOWNWARD_ROUNDED"), size=16,
+    parts.append(ft.Icon(_icon("ARROW_DOWNWARD_ROUNDED"), size=z(16),
                          color=neo_ui.PRESSED_TEXT if front
                          else neo_ui.TEXT_PRIMARY))
     return ft.Column(parts, spacing=0, tight=True,
@@ -136,28 +164,30 @@ def build(page):
     if i < len(items):
       role = st["marks"].get(i)
       box = ft.Container(
-          content=ft.Text(str(items[i]), size=font, weight=ft.FontWeight.BOLD,
+          content=ft.Text(str(items[i]), size=z(font),
+                          weight=ft.FontWeight.BOLD,
                           color=ITEM_TEXT, no_wrap=True),
           bgcolor=ROLE_COLORS[role],
           border=ft.Border.all(1.5, ITEM_EDGE),
       )
     else:
       box = ft.Container(bgcolor=EMPTY_SLOT)
-    box.width, box.height = width, SLOT_HEIGHT
-    box.border_radius = 8
+    width = z(width)
+    box.width, box.height = width, z(SLOT_HEIGHT)
+    box.border_radius = z(8)
     box.alignment = ft.Alignment(0, 0)
     return ft.Column(
         [
-            ft.Container(width=width, height=MARK_HEIGHT,
+            ft.Container(width=width, height=z(MARK_HEIGHT),
                          alignment=ft.Alignment(0, 1),
                          content=marker(i, len(items))),
             box,
-            ft.Container(width=width, height=INDEX_HEIGHT,
+            ft.Container(width=width, height=z(INDEX_HEIGHT),
                          alignment=ft.Alignment(0, 0),
-                         content=ft.Text(f"[{i}]", size=11,
+                         content=ft.Text(f"[{i}]", size=z(11),
                                          color=neo_ui.TEXT_MUTED)),
         ],
-        spacing=4,
+        spacing=z(4),
         tight=True,
         width=width,
     )
@@ -166,24 +196,24 @@ def build(page):
     """The OUT (left) and IN (right) arrows; both point left like the
     prototype, because items move toward the front."""
     color = neo_ui.PRESSED_TEXT if top == "OUT" else neo_ui.TEXT_PRIMARY
-    width = 70
+    width = z(END_WIDTH)
     return ft.Column(
         [
-            ft.Container(width=width, height=MARK_HEIGHT,
+            ft.Container(width=width, height=z(MARK_HEIGHT),
                          alignment=ft.Alignment(0, 1),
-                         content=ft.Text(top, size=12,
+                         content=ft.Text(top, size=z(12),
                                          weight=ft.FontWeight.BOLD,
                                          color=color)),
-            ft.Container(width=width, height=SLOT_HEIGHT,
+            ft.Container(width=width, height=z(SLOT_HEIGHT),
                          alignment=ft.Alignment(0, 0),
                          content=ft.Icon(_icon("ARROW_BACK_ROUNDED"),
-                                         size=30, color=color)),
-            ft.Container(width=width, height=INDEX_HEIGHT,
+                                         size=z(30), color=color)),
+            ft.Container(width=width, height=z(INDEX_HEIGHT),
                          alignment=ft.Alignment(0, 0),
-                         content=ft.Text(bottom, size=11, italic=True,
+                         content=ft.Text(bottom, size=z(11), italic=True,
                                          color=neo_ui.TEXT_MUTED)),
         ],
-        spacing=4,
+        spacing=z(4),
         tight=True,
         width=width,
     )
@@ -191,26 +221,28 @@ def build(page):
   def paint():
     queue = st["queue"]
     items, cap = queue.items, queue.capacity
+    scale["v"] = fit_scale(cap)
     width, font = _slot_size(cap)
+    drawing.spacing = z(18)
     row = ft.Row(
         [end_arrow("OUT", "dequeue")]
         + [slot(i, items, width, font) for i in range(cap)]
         + [end_arrow("IN", "enqueue")],
-        spacing=4,
+        spacing=z(4),
         tight=True,
         vertical_alignment=ft.CrossAxisAlignment.START,
     )
     n = len(items)
     drawing.controls = [
         ft.Text("Queue is empty. Type a value and press Enqueue."
-                if n == 0 else "", size=15, italic=True,
+                if n == 0 else "", size=z(15), italic=True,
                 color=neo_ui.TEXT_MUTED),
         ft.Row([row], scroll=ft.ScrollMode.AUTO,
                alignment=ft.MainAxisAlignment.CENTER),
         ft.Text(f"size = {n}    capacity = {cap}    is_empty = {n == 0}    "
-                f"is_full = {n == cap}", size=12, font_family=CODE_FONT,
+                f"is_full = {n == cap}", size=z(12), font_family=CODE_FONT,
                 color=neo_ui.TEXT_PRIMARY),
-        ft.Text(f"items = {items}", size=12, font_family=CODE_FONT,
+        ft.Text(f"items = {items}", size=z(12), font_family=CODE_FONT,
                 color=neo_ui.TEXT_MUTED),
     ]
 
@@ -412,6 +444,23 @@ def build(page):
     st["lang"] = name
     render_code()
     page.update()
+
+  # Redraw at the right size when the window is resized (e.g. maximized),
+  # keeping any resize handler that was already there.
+  earlier_resize = getattr(page, "on_resize", None)
+
+  def on_resize(e):
+    if earlier_resize:
+      earlier_resize(e)
+    if fit_scale(st["queue"].capacity) != scale["v"]:
+      paint()
+      neo_ui._safe_update(drawing)
+
+  if hasattr(page, "on_resize"):
+    try:
+      page.on_resize = on_resize
+    except Exception:
+      pass   # an older Flet: the size updates on the next change instead
 
   # ------------------------------------------------------------ build the UI
   view, built = build_view(**CONFIG)

@@ -1241,7 +1241,9 @@ def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
     make_raised(box, 5, 12)
     return box
 
-  left_pill = pill(list(actions) + [_rule(), pb["reset"], pb["pause"]])
+  # (a page with no inputs, like Graphs, gets no divider in front)
+  left_pill = pill(list(actions) + ([_rule()] if actions else [])
+                   + [pb["reset"], pb["pause"]])
   right_pill = pill(right_items)
   dock = ft.Container(
       # wrap: on a narrow window (or with the sidebar pinned open) the

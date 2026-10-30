@@ -12,7 +12,7 @@ Layout of the About page: two screens that snap, like Home.
 
 Photos: put them in Images/about/ and they replace the placeholders
 automatically (no code change needed):
-    Images/about/team.jpg                 the wide team photo (about 21:9)
+    Images/about/team.jpg                 the wide team photo
     Images/about/adviser.png              the adviser (Meet the Team card)
     Images/about/adviser-avatar.png       his head and shoulders (the round
                                           photo on the Adviser card)
@@ -122,7 +122,8 @@ TEAM = [
         ("Alexa Thea Deleña",
          "Backend Developer · Linear Data Structures (Linked List & Stacks)"),
         ("Ralph Vincent Fuerzas",
-         "Backend Developer · Graph & Tree Algorithms (Dijkstra's & Traversals)"),
+         "Backend Developer · Graph & Tree Algorithms "
+         "(Dijkstra's, Prim's, Kruskal's & Traversals)"),
         ("Eleija Ganal",
          "Backend Developer · Sorting Algorithms & Queue Operations"),
     ]),
@@ -146,7 +147,8 @@ MEMBER_INFO = {
     "Vensiel Rabaya": dict(worked=["Logo", "Splash screen"]),
     "Dyanna Rose Laurencio": dict(worked=["Logo", "Splash screen"]),
     "Alexa Thea Deleña": dict(worked=["Linked List", "Stacks"]),
-    "Ralph Vincent Fuerzas": dict(worked=["Dijkstra's", "Trees"]),
+    "Ralph Vincent Fuerzas": dict(worked=["Dijkstra's", "Prim's",
+                                           "Kruskal's", "Trees"]),
     "Eleija Ganal": dict(worked=["Sorting", "Queues"]),
     "Missie Tulo": dict(worked=["Documentation"]),
     "Rud Christian Tiu": dict(worked=["Testing", "Quality control"]),
@@ -259,8 +261,14 @@ def _initials(name):
   return (words[0][0] + words[-1][0]) if len(words) > 1 else name[:2].upper()
 
 
+# Where a photo is cropped when it doesn't fit its box: -1 keeps the top
+# (portraits: heads are never cut), 0 keeps the middle. The team photo sits a
+# little below the top, so a wide, short banner shows faces, not bare wall.
+TEAM_PHOTO_FOCUS = -0.3
+
+
 def _photo(base, width, height, radius, initials=None, label=None,
-           initials_size=28):
+           initials_size=28, focus=-1):
   """The photo `base` from Images/about, or a soft placeholder showing the
   person's initials (or a camera icon and `label`)."""
   src = _photo_src(base)
@@ -274,7 +282,7 @@ def _photo(base, width, height, radius, initials=None, label=None,
       # Fills the box and is cropped from the BOTTOM (aligned to the top),
       # so the head always shows.
       decoration = ft.DecorationImage(src=src, fit=_cover_fit(),
-                                      alignment=ft.Alignment(0, -1))
+                                      alignment=ft.Alignment(0, focus))
     except Exception:
       pass   # older Flet without it
     if decoration is not None:
@@ -1032,7 +1040,7 @@ def build_about():
   state = {"at": "intro", "team_top": True, "last_snap": 0.0}
 
   # ---- screen 1: photo (fills the free height) + the two cards
-  photo = _photo("team", None, None, 26,
+  photo = _photo("team", None, None, 26, focus=TEAM_PHOTO_FOCUS,
                  label="Team photo goes here  ·  Images/about/team.jpg "
                        "(wide, about 21:9)")
   photo.expand = True

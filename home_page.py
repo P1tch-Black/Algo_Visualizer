@@ -69,7 +69,7 @@ TOPIC_INFO = {
     "Stacks": ("LIFO", "Push, pop and peek on a stack of up to 8 items."),
     "Queues": ("FIFO", "Enqueue, dequeue and peek with an adjustable capacity."),
     "Trees": ("3 traversals", "Build a binary search tree, then walk it pre-, in- or post-order."),
-    "Dijkstra's": ("3 graphs", "Find shortest paths on preset or random weighted graphs."),
+    "Graphs": ("3 algorithms", "Dijkstra's shortest paths, plus Prim's and Kruskal's minimum spanning trees."),
 }
 
 SHORTCUTS = [("Space", "Play / pause"), ("→", "Next step"), ("R", "Reset"),

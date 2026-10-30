@@ -33,6 +33,7 @@ the adviser's details are ADVISER_NAME, ADVISER_TITLE and ADVISER_INFO.
 """
 
 import asyncio
+import math
 import os
 import time
 import unicodedata
@@ -86,14 +87,28 @@ PRIVACY = [
 ]
 BUILT_WITH = "Python  ·  Flet"
 
-ADVISER_NAME = "Godofredo L. Jipus Jr."
+ADVISER_NAME = "Engr. Godofredo L. Jipus Jr."
 ADVISER_TITLE = "Project Adviser"
 # His card in Meet the Team (fill in "short", "bio" and "worked" when ready).
+# The professional background below shows on his enlarged card; a list left
+# empty is simply not shown. Members can have the same keys (MEMBER_INFO).
 ADVISER_INFO = dict(
     focus="Guidance & Project Review",
     worked=["Project guidance", "Reviews"],
     short="",
     bio="",
+    education=[
+        "BS Computer Engineering · UM Tagum College",
+        "BS Electronics and Communications Engineering · UM Tagum College",
+    ],
+    teaches=[
+        "Logic Circuits and Switching Theory",
+        "Feedback and Control Systems",
+        "Computer Architecture and Organization",
+        "Microcontrollers / Microprocessors",
+    ],
+    interests=["Software Design", "Circuit Design",
+               "Artificial Intelligence", "Machine Learning"],
 )
 
 # The tags under the About text: (icon name, text)
@@ -125,6 +140,12 @@ GRID_GAP = 20
 GROW_MS = 480        # the card growing / shrinking
 ROW_MS = 380         # the row of moved cards sliding open / shut
 PANEL_CURVE = ft.AnimationCurve.EASE_IN_OUT_CUBIC
+# The enlarged card's sections (Education, Specialization, Interested In,
+# Worked On...) are stacked one per line; its height is worked out from
+# them (see open_height). Raise DETAIL_SLACK if the last line gets cut off.
+DETAIL_GAP = 14      # space between two sections
+DETAIL_HEAD = 132    # badge, name, title and the gaps around them
+DETAIL_SLACK = 16
 OPEN_HEIGHT = 348    # the enlarged card's height (photo 296 + padding);
                      # raise it if a long bio gets cut off at the bottom
 # The window width minus everything beside the team cards (page padding,
@@ -144,52 +165,88 @@ def _icon(name, fallback="CIRCLE"):
 # (group title, icon name, [(name, "Title · Focus"), ...])
 TEAM = [
     ("Frontend", "PALETTE_ROUNDED", [
-        ("Dave John Ferras",
+        ("Dave John T. Ferras",
          "Project Lead · Lead Frontend Developer, UI/UX Design & Integration"),
-        ("Vensiel Rabaya",
+        ("Vensiel A. Rabaya",
          "Brand Identity Designer · Logo, App Icon & Visual Identity"),
-        ("Dyanna Rose Laurencio",
+        ("Dyanna Rose O. Laurencio",
          "Frontend Developer · Splash Screen Design & Animation"),
     ]),
     ("Backend", "MEMORY_ROUNDED", [
-        ("Eleija Ganal",
+        ("Eleija A. Ganal",
          "Backend Lead · Sorting Algorithms & Queue Operations"),
-        ("Alexa Thea Deleña",
+        ("Alexa Thea S. Deleña",
          "Backend Developer · Linear Data Structures (Linked List & Stacks)"),
-        ("Ralph Vincent Fuerzas",
+        ("Ralph Vincent F. Fuerzas",
          "Backend Developer · Graph & Tree Algorithms "
          "(Dijkstra's, Prim's, Kruskal's & Traversals)"),
     ]),
     ("QA", "VERIFIED_ROUNDED", [
-        ("Drew Justin Bantan",
+        ("Drew Justin A. Bantan",
          "QA Lead · Functional Testing & Quality Control"),
-        ("Rud Christian Tiu",
+        ("Rud Christian P. Tiu",
          "QA / QC Tester · Functional Testing & Quality Control"),
-        ("Aron Jorda", "QA / QC Tester · Functional Testing & Quality Control"),
+        ("Aron R. Jorda",
+         "QA / QC Tester · Functional Testing & Quality Control"),
     ]),
     ("Documentation", "DESCRIPTION_ROUNDED", [
-        ("Missie Tulo",
+        ("Missie B. Tulo",
          "Documentation Lead · Research Paper & Project Documentation"),
     ]),
 ]
 
-# Extra details shown on a member's card. Fill in "short" (two lines on the
-# small card), "bio" (a paragraph on the enlarged card) and "favorite"
-# (their favorite topic) when the team sends them. Empty = a placeholder.
+# Extra details shown on a member's card: "worked" (chips), "specialization"
+# and "interests" (chips on the enlarged card). Optional: "short" (two lines
+# on the small card; without it the specialization is shown), "bio" (a
+# paragraph on the enlarged card) and "favorite" (their favorite topic).
 MEMBER_INFO = {
-    "Dave John Ferras": dict(worked=["Project lead", "UI/UX design",
-                                     "Integration"]),
-    "Vensiel Rabaya": dict(worked=["Logo", "App icon", "Brand identity"]),
-    "Dyanna Rose Laurencio": dict(worked=["Splash screen", "Animation"]),
-    "Alexa Thea Deleña": dict(worked=["Linked List", "Stacks"]),
-    "Ralph Vincent Fuerzas": dict(worked=["Dijkstra's", "Prim's",
-                                           "Kruskal's", "Trees"]),
-    "Eleija Ganal": dict(worked=["Backend lead", "Sorting", "Queues"]),
-    "Missie Tulo": dict(worked=["Documentation lead", "Research paper"]),
-    "Rud Christian Tiu": dict(worked=["Testing", "Quality control"]),
-    "Aron Jorda": dict(worked=["Testing", "Quality control"]),
-    "Drew Justin Bantan": dict(worked=["QA lead", "Testing",
-                                       "Quality control"]),
+    "Dave John T. Ferras": dict(
+        worked=["Project lead", "UI/UX design", "Integration"],
+        specialization=["Web Design", "Graphic Design", "Software Design",
+                        "Prompt Engineering", "Test Engineering"],
+        interests=["Video Games", "Sleeping"]),
+    "Vensiel A. Rabaya": dict(
+        worked=["Logo", "App icon", "Brand identity"],
+        specialization=["Software Design", "Graphic Design"],
+        interests=["Technology", "Programming", "Design",
+                   "Career Development"]),
+    "Dyanna Rose O. Laurencio": dict(
+        worked=["Splash screen", "Animation"],
+        specialization=["Software Design", "Graphic Design"],
+        interests=["Computer Technology", "Arts"]),
+    "Alexa Thea S. Deleña": dict(
+        worked=["Linked List", "Stacks"],
+        specialization=["Backend Development", "Software Design"],
+        interests=["Cybersecurity", "Machine Learning",
+                   "Electronic Components"]),
+    "Ralph Vincent F. Fuerzas": dict(
+        worked=["Dijkstra's", "Prim's", "Kruskal's", "Trees"],
+        specialization=["Backend", "Logic", "Core Functionality", "Database",
+                        "Artificial Intelligence"],
+        interests=["Machine Learning", "Cybersecurity"]),
+    "Eleija A. Ganal": dict(
+        worked=["Backend lead", "Sorting", "Queues"],
+        specialization=["Software Design", "Backend Development",
+                        "Graphic Design"],
+        interests=["Cybersecurity", "Vibe Coding", "Programming"]),
+    "Missie B. Tulo": dict(
+        worked=["Documentation lead", "Research paper"],
+        specialization=["Technical Documentation"],
+        interests=["Technology", "Software Design"]),
+    "Rud Christian P. Tiu": dict(
+        worked=["Testing", "Quality control"],
+        specialization=["Software Design", "Graphic Design"],
+        interests=["Programming", "Employment"]),
+    "Aron R. Jorda": dict(
+        worked=["Testing", "Quality control"],
+        specialization=["Software Testing", "Hardware Testing"],
+        interests=["Network Administration", "Sports", "Online Games",
+                   "Computer Components"]),
+    "Drew Justin A. Bantan": dict(
+        worked=["QA lead", "Testing", "Quality control"],
+        specialization=["Software Testing", "Hardware Testing"],
+        interests=["Machine Learning", "Computer Components", "Sports",
+                   "Online Games"]),
 }
 # The "N members" tag counts TEAM, so it stays right when the team changes.
 FACTS[-1] = ("PEOPLE_ALT_ROUNDED",
@@ -239,7 +296,13 @@ TIPS = [
 # Photos (a placeholder until the real file is added)
 # ---------------------------------------------------------
 def _slug(name):
-  return "-".join(name.lower().replace(".", "").replace("'", "").split())
+  """The photo file name for a person: full name without titles or middle
+  initials ("Dave John T. Ferras" -> dave-john-ferras), so the photo files
+  keep their names when initials are added."""
+  words = [w for w in name.replace("'", "").split()
+           if not (len(w) == 2 and w.endswith("."))      # middle initial
+           and w.rstrip(".") not in ("Engr", "Dr", "Prof", "Mr", "Ms")]
+  return "-".join(words).lower().replace(".", "")
 
 
 def _plain(text):
@@ -293,7 +356,8 @@ def _clip():
 
 def _initials(name):
   words = [w for w in name.replace(".", "").split() if w[0].isupper()]
-  words = [w for w in words if w not in ("Jr", "Sr", "II", "III")]
+  words = [w for w in words if w not in ("Jr", "Sr", "II", "III", "Engr",
+                                          "Dr", "Prof")]
   return (words[0][0] + words[-1][0]) if len(words) > 1 else name[:2].upper()
 
 
@@ -573,9 +637,16 @@ def _members():
       out.append(dict(group=group, name=name, title=title, focus=focus,
                       photo=photo,
                       worked=info.get("worked", []),
-                      short=info.get("short") or SHORT_PLACEHOLDER,
-                      bio=info.get("bio") or BIO_PLACEHOLDER,
-                      favorite=info.get("favorite", "")))
+                      short=(info.get("short")
+                             or " · ".join(info.get("specialization", []))
+                             or " · ".join(info.get("interests", []))
+                             or SHORT_PLACEHOLDER),
+                      bio=info.get("bio") or "",
+                      specialization=info.get("specialization", []),
+                      favorite=info.get("favorite", ""),
+                      education=info.get("education", []),
+                      teaches=info.get("teaches", []),
+                      interests=info.get("interests", [])))
   return out
 
 
@@ -705,12 +776,30 @@ def _big_card(m, on_close):
     await on_close(e)
 
   close_btn.on_click = close_click
-  details = [
-      ft.Column([_small_caps("WORKED ON", TEXT_MUTED),
-                 ft.Row([_chip(w) for w in m["worked"]], wrap=True,
-                        spacing=8, run_spacing=8)],
-                spacing=8, tight=True),
-  ]
+  def chip_section(title, items):
+    return ft.Column([_small_caps(title, TEXT_MUTED),
+                      ft.Row([_chip(w) for w in items], wrap=True,
+                             spacing=8, run_spacing=8)],
+                     spacing=8, tight=True)
+
+  # Professional background (each part only when filled in)
+  details = []
+  if m["education"]:
+    details.append(ft.Column(
+        [_small_caps("EDUCATION", TEXT_MUTED)]
+        + [ft.Row([ft.Icon(_icon("SCHOOL_ROUNDED"), size=15,
+                           color=CARD_ICON_COLOR),
+                   ft.Text(d, size=13.5, weight=ft.FontWeight.W_600,
+                           color=TEXT_PRIMARY)],
+                  spacing=8, tight=True) for d in m["education"]],
+        spacing=6, tight=True))
+  if m["teaches"]:
+    details.append(chip_section("TEACHES", m["teaches"]))
+  if m["specialization"]:
+    details.append(chip_section("SPECIALIZATION", m["specialization"]))
+  if m["interests"]:
+    details.append(chip_section("INTERESTED IN", m["interests"]))
+  details.append(chip_section("WORKED ON", m["worked"]))
   if m["favorite"]:
     details.append(
         ft.Column([_small_caps("FAVORITE TOPIC", TEXT_MUTED),
@@ -726,10 +815,16 @@ def _big_card(m, on_close):
                   color=TEXT_PRIMARY),
           ft.Text(f'{m["title"]} · {m["focus"]}', size=15,
                   weight=ft.FontWeight.W_600, color=CARD_ICON_COLOR),
-          ft.Text(m["bio"], size=14, color=TEXT_PRIMARY),
+          # the bio, or the "coming soon" note while there's nothing else
+          ft.Text(m["bio"] or ("" if (m["education"] or m["specialization"])
+                               else BIO_PLACEHOLDER),
+                  size=14, color=TEXT_PRIMARY,
+                  visible=bool(m["bio"] or not (m["education"]
+                                                or m["specialization"]))),
           ft.Container(height=4),
-          ft.Row(details, spacing=28, wrap=True, run_spacing=12,
-                 vertical_alignment=ft.CrossAxisAlignment.START),
+          # one section per line, all lined up on the left
+          ft.Column(details, spacing=DETAIL_GAP, tight=True,
+                    horizontal_alignment=ft.CrossAxisAlignment.START),
       ],
       spacing=8,
       tight=True,
@@ -938,6 +1033,31 @@ def _build_team(style=None):
         clip_behavior=ft.ClipBehavior.HARD_EDGE,
         animate=slide), others
 
+  def open_height(m, row_w):
+    """The enlarged card's height: the photo's height, or more when its
+    stacked sections need it. Chip rows that won't fit the text column's
+    width are counted as two (or more) lines."""
+    text_w = max(200, row_w - BIG_PORTRAIT[0] - 28 - 48 - 60)
+
+    def chip_lines(items):
+      width = sum(len(t) * 7.2 + 32 for t in items)
+      return max(1, math.ceil(width / text_w))
+
+    height = DETAIL_HEAD + DETAIL_SLACK + 48   # 48: the card's padding
+    if m["bio"] or not (m["education"] or m["specialization"]):
+      height += 22 * max(1, math.ceil(len(m["bio"] or BIO_PLACEHOLDER) * 7.4
+                                      / text_w)) + 8
+    sections = 0
+    if m["education"]:
+      height += 15 + 6 + 22 * len(m["education"]); sections += 1
+    for key in ("teaches", "specialization", "interests", "worked"):
+      if m[key]:
+        height += 15 + 8 + 38 * chip_lines(m[key]); sections += 1
+    if m["favorite"]:
+      height += 15 + 8 + 20; sections += 1
+    height += DETAIL_GAP * max(0, sections - 1)
+    return max(OPEN_HEIGHT, round(height))
+
   def holder_start(m, cell):
     """The holder at the small card's size, showing the small card."""
     small = m["small"]
@@ -964,7 +1084,7 @@ def _build_team(style=None):
     #    away, the right ones are pushed out; small -> enlarged cross-fade
     for s in lefts:
       s.width, s.opacity = 0, 0
-    m["holder"].width, m["holder"].height = row_w, OPEN_HEIGHT
+    m["holder"].width, m["holder"].height = row_w, open_height(m, row_w)
     m["small_box"].opacity = 0
     m["big"].opacity = 1
     update()
@@ -1013,7 +1133,7 @@ def _build_team(style=None):
     m["holder"].expand = None
     row, lefts, cell = growing_row(m, row_w)
     m["big_box"].width, m["big_box"].right = row_w, None
-    m["holder"].width, m["holder"].height = row_w, OPEN_HEIGHT
+    m["holder"].width, m["holder"].height = row_w, open_height(m, row_w)
     m["small"].expand = None
     m["small_box"].content = m["small"]
     m["small_box"].width = cell

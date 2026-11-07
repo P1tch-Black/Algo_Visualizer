@@ -39,87 +39,87 @@ KRUSKAL_PSEUDOCODE = [
 
 
 def prim(graph, source=None):
-    """Return animation Steps for Prim's algorithm on an undirected graph."""
-    if not graph.nodes:
-        return []
-    source = source if source in graph.nodes else sorted(graph.nodes)[0]
-    visited, chosen, steps = {source}, [], []
-    stats = {"checks": 0, "skipped": 0}
+  """Return animation Steps for Prim's algorithm on an undirected graph."""
+  if not graph.nodes:
+    return []
+  source = source if source in graph.nodes else sorted(graph.nodes)[0]
+  visited, chosen, steps = {source}, [], []
+  stats = {"checks": 0, "skipped": 0}
 
-    def snap(desc, line, edge=None):
-        hl = {n: ("source" if n == source else "settled") for n in visited}
-        if edge:
-            hl[edge_key(*edge[:2])] = "path"
-        steps.append(Step(desc, line, hl, {"visited": len(visited), **stats},
-                          {"chosen": list(chosen), "total": sum(e[2] for e in chosen),
-                           "current_edge": edge}))
+  def snap(desc, line, edge=None):
+    hl = {n: ("source" if n == source else "settled") for n in visited}
+    if edge:
+      hl[edge_key(*edge[:2])] = "path"
+    steps.append(Step(desc, line, hl, {"visited": len(visited), **stats},
+                      {"chosen": list(chosen), "total": sum(e[2] for e in chosen),
+                       "current_edge": edge}))
 
-    snap(f"Start Prim at node {source}", 0)
-    while len(visited) < len(graph.nodes):
-        candidates = sorted((w, u, v) for u in visited for v, w in graph.adj[u] if v not in visited)
-        if not candidates:
-            snap("No edge reaches the remaining nodes; graph is disconnected", 3)
-            break
-        w, u, v = candidates[0]
-        stats["checks"] += len(candidates)
-        snap(f"Choose minimum crossing edge {u}-{v} (weight {w})", 2, (u, v, w))
-        chosen.append((u, v, w))
-        visited.add(v)
-        snap(f"Add {u}-{v}; visit {v}. Current tree weight = {sum(e[2] for e in chosen)}", 4, (u, v, w))
-    snap(f"Done: MST weight = {sum(e[2] for e in chosen)} using {len(chosen)} edges", 5)
-    return steps
+  snap(f"Start Prim at node {source}", 0)
+  while len(visited) < len(graph.nodes):
+    candidates = sorted((w, u, v) for u in visited for v, w in graph.adj[u] if v not in visited)
+    if not candidates:
+      snap("No edge reaches the remaining nodes; graph is disconnected", 3)
+      break
+    w, u, v = candidates[0]
+    stats["checks"] += len(candidates)
+    snap(f"Choose minimum crossing edge {u}-{v} (weight {w})", 2, (u, v, w))
+    chosen.append((u, v, w))
+    visited.add(v)
+    snap(f"Add {u}-{v}; visit {v}. Current tree weight = {sum(e[2] for e in chosen)}", 4, (u, v, w))
+  snap(f"Done: MST weight = {sum(e[2] for e in chosen)} using {len(chosen)} edges", 5)
+  return steps
 
 
 def kruskal(graph):
-    """Return animation Steps for Kruskal's algorithm with union-find."""
-    parent = {n: n for n in graph.nodes}
-    rank = {n: 0 for n in graph.nodes}
-    chosen, steps = [], []
-    stats = {"checks": 0, "skipped": 0}
+  """Return animation Steps for Kruskal's algorithm with union-find."""
+  parent = {n: n for n in graph.nodes}
+  rank = {n: 0 for n in graph.nodes}
+  chosen, steps = [], []
+  stats = {"checks": 0, "skipped": 0}
 
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
+  def find(x):
+    while parent[x] != x:
+      parent[x] = parent[parent[x]]
+      x = parent[x]
+    return x
 
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra == rb:
-            return False
-        if rank[ra] < rank[rb]:
-            ra, rb = rb, ra
-        parent[rb] = ra
-        if rank[ra] == rank[rb]:
-            rank[ra] += 1
-        return True
+  def union(a, b):
+    ra, rb = find(a), find(b)
+    if ra == rb:
+      return False
+    if rank[ra] < rank[rb]:
+      ra, rb = rb, ra
+    parent[rb] = ra
+    if rank[ra] == rank[rb]:
+      rank[ra] += 1
+    return True
 
-    edges = sorted((w, min(u, v), max(u, v)) for u, v, w in graph.edges)
+  edges = sorted((w, min(u, v), max(u, v)) for u, v, w in graph.edges)
 
-    def snap(desc, line, edge=None):
-        hl = {n: "settled" for n in graph.nodes if find(n) == n}
-        for u, v, w in chosen:
-            hl[edge_key(u, v)] = "path"
-        if edge:
-            hl[edge_key(edge[0], edge[1])] = "relaxing"
-        steps.append(Step(desc, line, hl, {"visited": len({find(n) for n in graph.nodes}), **stats},
-                          {"chosen": list(chosen), "total": sum(e[2] for e in chosen),
-                           "current_edge": edge, "components": {n: find(n) for n in graph.nodes}}))
+  def snap(desc, line, edge=None):
+    hl = {n: "settled" for n in graph.nodes if find(n) == n}
+    for u, v, w in chosen:
+      hl[edge_key(u, v)] = "path"
+    if edge:
+      hl[edge_key(edge[0], edge[1])] = "relaxing"
+    steps.append(Step(desc, line, hl, {"visited": len({find(n) for n in graph.nodes}), **stats},
+                      {"chosen": list(chosen), "total": sum(e[2] for e in chosen),
+                       "current_edge": edge, "components": {n: find(n) for n in graph.nodes}}))
 
-    snap("Sort all edges by increasing weight", 0)
-    for w, u, v in edges:
-        if len(chosen) == max(0, len(graph.nodes) - 1):
-            break
-        stats["checks"] += 1
-        snap(f"Check edge {u}-{v} (weight {w})", 2, (u, v, w))
-        if union(u, v):
-            chosen.append((u, v, w))
-            snap(f"Accept {u}-{v}; components merged", 4, (u, v, w))
-        else:
-            stats["skipped"] += 1
-            snap(f"Skip {u}-{v}: it would create a cycle", 5, (u, v, w))
-    snap(f"Done: forest weight = {sum(e[2] for e in chosen)} using {len(chosen)} edges", 6)
-    return steps
+  snap("Sort all edges by increasing weight", 0)
+  for w, u, v in edges:
+    if len(chosen) == max(0, len(graph.nodes) - 1):
+      break
+    stats["checks"] += 1
+    snap(f"Check edge {u}-{v} (weight {w})", 2, (u, v, w))
+    if union(u, v):
+      chosen.append((u, v, w))
+      snap(f"Accept {u}-{v}; components merged", 4, (u, v, w))
+    else:
+      stats["skipped"] += 1
+      snap(f"Skip {u}-{v}: it would create a cycle", 5, (u, v, w))
+  snap(f"Done: forest weight = {sum(e[2] for e in chosen)} using {len(chosen)} edges", 6)
+  return steps
 
 
 # =====================================================================
@@ -347,38 +347,38 @@ static List<int[]> kruskal(int n, int[][] edges) {   // {u, v, w}
 
 
 def has(algo, lang):
-    return _KEY.get(lang) in SNIPPETS.get(algo, {})
+  return _KEY.get(lang) in SNIPPETS.get(algo, {})
 
 
 def load(algo, lang):
-    """Return (display_lines, mapping). mapping: pseudocode line -> [0-based code line numbers]."""
-    lines, mapping = [], {}
-    text = SNIPPETS[algo][_KEY[lang]].strip("\n")
-    for n, raw in enumerate(text.splitlines()):
-        m = TAG.search(raw)
-        if m:
-            mapping.setdefault(int(m.group(1)), []).append(n)
-        lines.append(TAG.sub("", raw))
-    return lines, mapping
+  """Return (display_lines, mapping). mapping: pseudocode line -> [0-based code line numbers]."""
+  lines, mapping = [], {}
+  text = SNIPPETS[algo][_KEY[lang]].strip("\n")
+  for n, raw in enumerate(text.splitlines()):
+    m = TAG.search(raw)
+    if m:
+      mapping.setdefault(int(m.group(1)), []).append(n)
+    lines.append(TAG.sub("", raw))
+  return lines, mapping
 
 
 # ---------------------------------------------------------------------
 #  Learning extras (the strip under the drawing)
 # ---------------------------------------------------------------------
 def counts_for(algo, step):
-    """{label: number} for the strip; `step` None gives zeros."""
-    counters = step.counters if step is not None else {}
-    extra = step.extra if step is not None else {}
-    chosen = extra.get("chosen", [])
-    total = extra.get("total", 0)
-    if algo == "prim":
-        return {"In tree": counters.get("visited", 0),
-                "Edges compared": counters.get("checks", 0),
-                "Tree weight": total}
-    return {"Edges checked": counters.get("checks", 0),
-            "Kept": len(chosen),
-            "Skipped (cycle)": counters.get("skipped", 0),
+  """{label: number} for the strip; `step` None gives zeros."""
+  counters = step.counters if step is not None else {}
+  extra = step.extra if step is not None else {}
+  chosen = extra.get("chosen", [])
+  total = extra.get("total", 0)
+  if algo == "prim":
+    return {"In tree": counters.get("visited", 0),
+            "Edges compared": counters.get("checks", 0),
             "Tree weight": total}
+  return {"Edges checked": counters.get("checks", 0),
+          "Kept": len(chosen),
+          "Skipped (cycle)": counters.get("skipped", 0),
+          "Tree weight": total}
 
 
 COMPLEXITY = {
@@ -402,9 +402,70 @@ COMPLEXITY = {
 }
 
 
+# "About this algorithm" (the (i) card). Both examples use the same graph,
+# so the two ways of building a minimum spanning tree compare easily.
+_MST_EDGES = "edges: A-B 4, A-C 2, B-C 1, C-D 5\n"
+
+ABOUT = {
+    "prim": dict(
+        title="Prim's Algorithm",
+        summary="Builds a minimum spanning tree (MST): the cheapest set of "
+                "edges that connects every node, with no cycles. It grows a "
+                "single tree outward from a start node.",
+        steps=[
+            "Start the tree with any one node.",
+            "Look at every edge from a node in the tree to a node outside "
+            "it.",
+            "Add the cheapest of those edges, and its new node, to the tree.",
+            "Repeat until all V nodes are in the tree (V - 1 edges).",
+        ],
+        example=_MST_EDGES +
+                "start at A: cheapest crossing edge A-C (2)\n"
+                "then B-C (1), then C-D (5)\n"
+                "MST: A-C, B-C, C-D   total weight 8",
+        use="Connecting everything as cheaply as possible: cables, pipes, "
+            "power lines and roads. It suits dense graphs with many edges.",
+        tips=[
+            "Any start node gives the same total weight.",
+            "An MST is not a shortest-path tree: it minimizes the total "
+            "weight, not each route (that is Dijkstra's job).",
+            "With a priority queue it runs in O(E log V).",
+        ],
+    ),
+    "kruskal": dict(
+        title="Kruskal's Algorithm",
+        summary="Also builds a minimum spanning tree, but by looking at the "
+                "whole graph: it takes the edges from lightest to heaviest "
+                "and keeps each one that doesn't close a cycle.",
+        steps=[
+            "Sort all the edges by weight.",
+            "Every node starts as its own separate piece (component).",
+            "For each edge u-v: if u and v are in different pieces, keep the "
+            "edge and merge the pieces; if not, skip it (it would make a "
+            "cycle).",
+            "Stop once the tree has V - 1 edges.",
+        ],
+        example=_MST_EDGES +
+                "sorted: B-C 1, A-C 2, A-B 4, C-D 5\n"
+                "B-C keep, A-C keep, A-B skip (A and B already joined),\n"
+                "C-D keep  ->  total weight 8",
+        use="The same jobs as Prim's (cheapest network). It suits sparse "
+            "graphs, and graphs given as a plain list of edges.",
+        tips=[
+            "Union-find answers \"are these in the same piece?\" almost "
+            "instantly.",
+            "On a disconnected graph it builds a minimum spanning forest, "
+            "one tree per piece.",
+            "With equal weights there can be several MSTs, all with the "
+            "same total.",
+        ],
+    ),
+}
+
+
 def complexity_rows(algo):
-    return COMPLEXITY[algo][0]
+  return COMPLEXITY[algo][0]
 
 
 def complexity_note(algo):
-    return COMPLEXITY[algo][1]
+  return COMPLEXITY[algo][1]

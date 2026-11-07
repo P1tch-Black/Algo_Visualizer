@@ -6,7 +6,7 @@ file, with the code itself unchanged.
 
 How it fits together:
   * Graph is an undirected weighted graph: nodes {name: (x, y)} and edges
-    [(u, v, weight)]. PRESETS has two ready-made graphs; random_graph(n)
+    [(u, v, weight)]. PRESETS has the ready-made graph; random_graph(n)
     makes a connected random one. Positions are in a 640 x 380 area.
   * dijkstra(graph, source, target) runs the whole algorithm and returns a
     list of Step frames (description, pseudocode line, highlighted nodes and
@@ -28,41 +28,41 @@ from dataclasses import dataclass, field
 # =====================================================================
 @dataclass
 class Step:
-    """One frame in an algorithm animation."""
+  """One frame in an algorithm animation."""
 
-    description: str
-    pseudocode_line: int
-    highlights: dict = field(default_factory=dict)
-    counters: dict = field(default_factory=dict)
-    extra: dict = field(default_factory=dict)
+  description: str
+  pseudocode_line: int
+  highlights: dict = field(default_factory=dict)
+  counters: dict = field(default_factory=dict)
+  extra: dict = field(default_factory=dict)
 
 
 # =====================================================================
 #  graph.py
 # =====================================================================
 def edge_key(u, v):
-    """Stable id for an undirected edge, e.g. 'A-B'."""
-    return "-".join(sorted((u, v)))
+  """Stable id for an undirected edge, e.g. 'A-B'."""
+  return "-".join(sorted((u, v)))
 
 
 def circle_layout(names, w=640, h=380):
-    rx, ry = w / 2 - 30, h / 2 - 30
-    n = len(names)
-    return {nm: (w / 2 + rx * math.cos(2 * math.pi * i / n - math.pi / 2),
-                 h / 2 + ry * math.sin(2 * math.pi * i / n - math.pi / 2))
-            for i, nm in enumerate(names)}
+  rx, ry = w / 2 - 30, h / 2 - 30
+  n = len(names)
+  return {nm: (w / 2 + rx * math.cos(2 * math.pi * i / n - math.pi / 2),
+               h / 2 + ry * math.sin(2 * math.pi * i / n - math.pi / 2))
+          for i, nm in enumerate(names)}
 
 
 class Graph:
-    """Undirected weighted graph. nodes: name -> (x, y); edges: (u, v, w)."""
+  """Undirected weighted graph. nodes: name -> (x, y); edges: (u, v, w)."""
 
-    def __init__(self, nodes, edges):
-        self.nodes = nodes
-        self.edges = edges
-        self.adj = {n: [] for n in nodes}
-        for u, v, w in edges:
-            self.adj[u].append((v, w))
-            self.adj[v].append((u, w))
+  def __init__(self, nodes, edges):
+    self.nodes = nodes
+    self.edges = edges
+    self.adj = {n: [] for n in nodes}
+    for u, v, w in edges:
+      self.adj[u].append((v, w))
+      self.adj[v].append((u, w))
 
 
 PRESETS = {
@@ -71,38 +71,78 @@ PRESETS = {
          "D": (420, 70), "E": (420, 310), "F": (580, 190)},
         [("A", "B", 4), ("A", "C", 2), ("B", "C", 1), ("B", "D", 5), ("C", "D", 8),
          ("C", "E", 10), ("D", "E", 2), ("D", "F", 6), ("E", "F", 3)]),
-    "Small": Graph(
-        {"A": (120, 80), "B": (520, 80), "C": (120, 300), "D": (520, 300)},
-        [("A", "B", 4), ("A", "C", 1), ("B", "D", 2), ("C", "D", 5)]),
 }
 
 
-def from_edges(edges):
-    names = sorted({n for u, v, _ in edges for n in (u, v)})
-    return Graph(circle_layout(names), edges)
+def _crosses(p1, p2, p3, p4):
+  """Do segments p1-p2 and p3-p4 cross (not just touch at an end)?"""
+  def side(a, b, c):
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+  d1, d2 = side(p3, p4, p1), side(p3, p4, p2)
+  d3, d4 = side(p1, p2, p3), side(p1, p2, p4)
+  return d1 * d2 < 0 and d3 * d4 < 0
 
 
-def random_graph(n, seed=None):
-    """Connected random graph with n nodes (a ring plus a few chords)."""
-    rng = random.Random(seed)
-    names = list(string.ascii_uppercase[:n])
-    edges, seen = [], set()
+def _near(p, a, b, room):
+  """Does point p lie within `room` of the segment a-b (an edge passing
+  right by a node it doesn't connect)?"""
+  (px, py), (ax, ay), (bx, by) = p, a, b
+  dx, dy = bx - ax, by - ay
+  t = max(0, min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+  return math.dist(p, (ax + t * dx, ay + t * dy)) < room
 
-    def add(u, v):
-        if u != v and edge_key(u, v) not in seen:
-            seen.add(edge_key(u, v))
-            edges.append((u, v, rng.randint(1, 9)))
 
-    for i in range(n):
-        add(names[i], names[(i + 1) % n])
-    min_gap = 3 if n >= 7 else 2  # chords between near neighbours run right past a node
-    for _ in range(n // 2):
-        for _try in range(20):
-            i, j = rng.randrange(n), rng.randrange(n)
-            if min(abs(i - j), n - abs(i - j)) >= min_gap:
-                add(names[i], names[j])
-                break
-    return Graph(circle_layout(names), edges)
+def random_graph(n, seed=None, extra=None, w=640, h=380):
+  """A connected random graph with n nodes that is easy to read: the nodes
+  are spread out (never too close), joined first by the shortest links that
+  connect them all, then by a few more short edges that cross no other
+  edge. Weights are 1 to 9."""
+  rng = random.Random(seed)
+  names = list(string.ascii_uppercase[:n])
+  margin, gap = 40, max(90, min(150, 900 / max(n, 1)))
+  pos = {}
+  for name in names:
+    best = None
+    for _try in range(200):
+      p = (rng.uniform(margin, w - margin), rng.uniform(margin, h - margin))
+      far = min((math.dist(p, q) for q in pos.values()), default=1e9)
+      if best is None or far > best[0]:
+        best = (far, p)
+      if far >= gap:
+        break
+    pos[name] = best[1]
+  pos = {k: (round(x), round(y)) for k, (x, y) in pos.items()}
+
+  # every pair, shortest first
+  pairs = sorted((math.dist(pos[a], pos[b]), a, b)
+                 for i, a in enumerate(names) for b in names[i + 1:])
+  group = {name: name for name in names}
+
+  def root(x):
+    while group[x] != x:
+      x = group[x]
+    return x
+
+  chosen = []
+  for _d, a, b in pairs:            # connect everything (shortest links)
+    if root(a) != root(b):
+      group[root(a)] = root(b)
+      chosen.append((a, b))
+  want = len(chosen) + (n // 2 + 1 if extra is None else extra)
+  for _d, a, b in pairs:            # then a few more, without crossings
+    if len(chosen) >= want:
+      break
+    if (a, b) in chosen:
+      continue
+    if any(_crosses(pos[a], pos[b], pos[c], pos[d])
+           for c, d in chosen if len({a, b, c, d}) == 4):
+      continue
+    if any(_near(pos[c], pos[a], pos[b], 34) for c in names
+           if c not in (a, b)):
+      continue
+    chosen.append((a, b))
+  edges = [(a, b, rng.randint(1, 9)) for a, b in chosen]
+  return Graph(pos, edges)
 
 
 # =====================================================================
@@ -123,66 +163,66 @@ PSEUDOCODE = [
 
 
 def fmt(d):
-    return "inf" if d == INF else str(d)
+  return "inf" if d == INF else str(d)
 
 
 def dijkstra(graph, source, target=None):
-    """Return a list of Steps. Ties are broken alphabetically."""
-    dist = {n: INF for n in graph.nodes}
-    dist[source] = 0
-    prev = {n: None for n in graph.nodes}
-    settled = set()
-    steps = []
-    stats = {"checks": 0, "updates": 0}
+  """Return a list of Steps. Ties are broken alphabetically."""
+  dist = {n: INF for n in graph.nodes}
+  dist[source] = 0
+  prev = {n: None for n in graph.nodes}
+  settled = set()
+  steps = []
+  stats = {"checks": 0, "updates": 0}
 
-    def snap(desc, line, hl=None, **extra):
-        h = {n: "settled" for n in settled}
-        h.setdefault(source, "source")
-        h.update(hl or {})
-        queue = sorted((d, n) for n, d in dist.items() if n not in settled and d < INF)
-        steps.append(Step(desc, line, h,
-                          {"settled": len(settled), **stats},
-                          {"dist": dict(dist), "prev": dict(prev),
-                           "queue": [(n, d) for d, n in queue], **extra}))
+  def snap(desc, line, hl=None, **extra):
+    h = {n: "settled" for n in settled}
+    h.setdefault(source, "source")
+    h.update(hl or {})
+    queue = sorted((d, n) for n, d in dist.items() if n not in settled and d < INF)
+    steps.append(Step(desc, line, h,
+                      {"settled": len(settled), **stats},
+                      {"dist": dict(dist), "prev": dict(prev),
+                       "queue": [(n, d) for d, n in queue], **extra}))
 
-    snap(f"Start: dist[{source}] = 0, every other node = infinity", 0)
-    while True:
-        cand = sorted((d, n) for n, d in dist.items() if n not in settled and d < INF)
-        if not cand:
-            break
-        d, u = cand[0]
-        snap(f"Pick {u}: smallest distance in the queue ({d})", 3, {u: "frontier"})
-        settled.add(u)
-        snap(f"Settle {u}: its distance {d} is now final", 4)
-        for v, w in sorted(graph.adj[u]):
-            if v in settled:
-                continue
-            stats["checks"] += 1
-            key, new = edge_key(u, v), d + w
-            snap(f"Check edge {u}-{v}: {d} + {w} = {new} vs dist[{v}] = {fmt(dist[v])}",
-                 6, {key: "relaxing", v: "frontier"})
-            if new < dist[v]:
-                dist[v], prev[v] = new, u
-                stats["updates"] += 1
-                snap(f"Update {v}: dist = {new} (via {u})", 7,
-                     {key: "relaxing", v: "frontier"})
+  snap(f"Start: dist[{source}] = 0, every other node = infinity", 0)
+  while True:
+    cand = sorted((d, n) for n, d in dist.items() if n not in settled and d < INF)
+    if not cand:
+      break
+    d, u = cand[0]
+    snap(f"Pick {u}: smallest distance in the queue ({d})", 3, {u: "frontier"})
+    settled.add(u)
+    snap(f"Settle {u}: its distance {d} is now final", 4)
+    for v, w in sorted(graph.adj[u]):
+      if v in settled:
+        continue
+      stats["checks"] += 1
+      key, new = edge_key(u, v), d + w
+      snap(f"Check edge {u}-{v}: {d} + {w} = {new} vs dist[{v}] = {fmt(dist[v])}",
+           6, {key: "relaxing", v: "frontier"})
+      if new < dist[v]:
+        dist[v], prev[v] = new, u
+        stats["updates"] += 1
+        snap(f"Update {v}: dist = {new} (via {u})", 7,
+             {key: "relaxing", v: "frontier"})
 
-    path = []
-    if target is not None and dist[target] < INF:
-        n = target
-        while n is not None:
-            path.append(n)
-            n = prev[n]
-        path.reverse()
-        hl = {n: "path" for n in path}
-        hl.update({edge_key(a, b): "path" for a, b in zip(path, path[1:])})
-        snap(f"Done: shortest path to {target} is {' -> '.join(path)} (cost {dist[target]})",
-             2, hl, path=path)
-    elif target is not None:
-        snap(f"Done: {target} cannot be reached from {source}", 2)
-    else:
-        snap("Done: all reachable distances are final", 2)
-    return steps
+  path = []
+  if target is not None and dist[target] < INF:
+    n = target
+    while n is not None:
+      path.append(n)
+      n = prev[n]
+    path.reverse()
+    hl = {n: "path" for n in path}
+    hl.update({edge_key(a, b): "path" for a, b in zip(path, path[1:])})
+    snap(f"Done: shortest path to {target} is {' -> '.join(path)} (cost {dist[target]})",
+         2, hl, path=path)
+  elif target is not None:
+    snap(f"Done: {target} cannot be reached from {source}", 2)
+  else:
+    snap("Done: all reachable distances are final", 2)
+  return steps
 
 
 # =====================================================================
@@ -298,19 +338,19 @@ static int[] dijkstra(int[][] w, int source) {
 
 
 def has(algo, lang):
-    return _KEY.get(lang) in SNIPPETS.get(algo, {})
+  return _KEY.get(lang) in SNIPPETS.get(algo, {})
 
 
 def load(algo, lang):
-    """Return (display_lines, mapping). mapping: pseudocode line -> [0-based code line numbers]."""
-    lines, mapping = [], {}
-    text = SNIPPETS[algo][_KEY[lang]].strip("\n")
-    for n, raw in enumerate(text.splitlines()):
-        m = TAG.search(raw)
-        if m:
-            mapping.setdefault(int(m.group(1)), []).append(n)
-        lines.append(TAG.sub("", raw))
-    return lines, mapping
+  """Return (display_lines, mapping). mapping: pseudocode line -> [0-based code line numbers]."""
+  lines, mapping = [], {}
+  text = SNIPPETS[algo][_KEY[lang]].strip("\n")
+  for n, raw in enumerate(text.splitlines()):
+    m = TAG.search(raw)
+    if m:
+      mapping.setdefault(int(m.group(1)), []).append(n)
+    lines.append(TAG.sub("", raw))
+  return lines, mapping
 
 
 # =====================================================================
@@ -328,12 +368,42 @@ COMPLEXITY_NOTE = ("This version (like the code panel) scans every unsettled nod
                    "are 0 or more.")
 
 
+# "About Dijkstra's algorithm" (the (i) card).
+ABOUT = dict(
+    title="Dijkstra's Algorithm",
+    summary="Finds the shortest path from a start node to every other node, "
+            "in a graph whose edge weights are 0 or more. It settles nodes "
+            "one at a time, always the closest one not yet settled.",
+    steps=[
+        "Set dist[start] = 0 and every other distance to infinity.",
+        "Pick the unsettled node u with the smallest distance. Its distance "
+        "is now final: u is settled.",
+        "Relax each edge u-v: if dist[u] + weight < dist[v], update dist[v] "
+        "and remember u as v's previous node.",
+        "Repeat until every reachable node is settled.",
+        "To read a path, follow the previous nodes back from the target.",
+    ],
+    example="edges: A-B 4, A-C 2, B-C 1\n"
+            "settle A (0):  B = 4, C = 2\n"
+            "settle C (2):  B via C = 2 + 1 = 3 < 4, update B\n"
+            "settle B (3)\n"
+            "shortest A to B: A -> C -> B, cost 3",
+    use="GPS and map routing, internet routing (OSPF), and path finding in "
+        "games: anywhere edges have a non-negative cost.",
+    tips=[
+        "Negative weights break it; use Bellman-Ford for those.",
+        "Once a node is settled its distance never changes again.",
+        "With a priority queue (binary heap) it runs in O((V + E) log V).",
+    ],
+)
+
+
 def counts_for(step):
-    """{label: number} for the strip; `step` None gives zeros."""
-    counters = step.counters if step is not None else {}
-    return {label: counters.get(key, 0) for key, label in COUNTER_LABELS}
+  """{label: number} for the strip; `step` None gives zeros."""
+  counters = step.counters if step is not None else {}
+  return {label: counters.get(key, 0) for key, label in COUNTER_LABELS}
 
 
 def complexity_rows():
-    return [("This version", "O(V²)"), ("With a heap", "O((V + E) log V)"),
-            ("Space", "O(V)")]
+  return [("This version", "O(V²)"), ("With a heap", "O((V + E) log V)"),
+          ("Space", "O(V)")]

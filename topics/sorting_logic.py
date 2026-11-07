@@ -66,6 +66,17 @@ the run up to the step before) gives exactly the same numbers.
 import random
 import re
 
+
+def _shifted(line_map, by):
+  """The same line map with every line number moved down by `by` (for a
+  listing that starts with `by` extra lines, e.g. a function prototype)."""
+  def move(t):
+    return (t[0] + by, t[1] + by) if isinstance(t, tuple) else t + by
+  if isinstance(line_map, dict):
+    return {step: move(t) for step, t in line_map.items()}
+  return [move(t) for t in line_map]
+
+
 # ---------------------------------------------------------------------------
 # Bubble Sort code, per language: (code text, line numbers for steps 1..10)
 #
@@ -184,6 +195,7 @@ def bubble_sort(a):
     yield 4, state
     for j in range(n - i - 1):
       state["pair"] = (j, j + 1)
+      state["pointers"] = {"j": j, "j+1": j + 1}
       state["swap"] = False
       state["message"] = f"Comparing {a[j]} and {a[j + 1]}"
       yield 5, state
@@ -197,6 +209,7 @@ def bubble_sort(a):
         yield 8, state
         state["swap"] = False
     state["pair"] = None
+    state["pointers"] = {}
     state["swap"] = False
     state["message"] = f"End of pass {i + 1}"
     yield 9, state
@@ -312,6 +325,9 @@ def selection_sort(a):
     if m is not None:
       marks[m] = "pivot"  # drawn last, so the minimum always shows
     state["marks"] = marks
+    state["pointers"] = {name: at for name, at in
+                         (("i", i), ("j", j), ("min_idx", m))
+                         if at is not None}
 
   yield 1, state
   yield 2, state
@@ -335,6 +351,7 @@ def selection_sort(a):
         yield 7, state
     a[i], a[min_idx] = a[min_idx], a[i]
     state["sorted_to"] = i + 1
+    state["swapped"] = min_idx != i   # for the Swaps counter
     mark()
     if min_idx == i:
       state["message"] = f"{a[i]} is already in place at position {i}"
@@ -440,6 +457,7 @@ def insertion_sort(a):
   for i in range(1, n):
     state["sorted_to"] = i  # everything left of i is already sorted
     state["marks"] = {i: "swapping"}
+    state["pointers"] = {"i": i}
     state["lift"] = None
     state["message"] = f"Inserting {a[i]} into the sorted part on the left"
     yield 2, state
@@ -450,9 +468,13 @@ def insertion_sort(a):
     yield 3, state
     j = i - 1
     state["marks"] = {hole: "swapping", j: "comparing"}
+    state["pointers"] = {"i": i, "j": j}
     state["message"] = f"Start comparing at position {j}"
     yield 4, state
     while True:
+      # Step 5 is also shown when j runs off the start, which compares
+      # nothing: "compared" tells the Comparisons counter which is which.
+      state["compared"] = j >= 0
       if j >= 0 and a[j] > key:
         state["message"] = f"Is {a[j]} > {key}? Yes"
         yield 5, state
@@ -465,6 +487,8 @@ def insertion_sort(a):
         j -= 1
         if j >= 0:
           state["marks"] = {hole: "swapping", j: "comparing"}
+        # (j = -1 is off the start: only i shows)
+        state["pointers"] = {"i": i, "j": j} if j >= 0 else {"i": i}
         state["message"] = "Move one step left"
         yield 7, state
       else:
@@ -477,6 +501,7 @@ def insertion_sort(a):
     a[j + 1] = key
     state["lift"] = None
     state["marks"] = {}
+    state["pointers"] = {"j+1": j + 1}
     state["sorted_to"] = i + 1
     state["message"] = f"Placed {key} at position {j + 1}"
     yield 8, state
@@ -531,7 +556,9 @@ procedure Merge(arr, lo, mid, hi)
         dict(_SAME_LINES),
     ),
     "C": (
-        """void mergeSort(int arr[], int lo, int hi) {
+        """void merge(int arr[], int lo, int mid, int hi);
+
+void mergeSort(int arr[], int lo, int hi) {
     if (lo >= hi)
         return;
     int mid = (lo + hi) / 2;
@@ -570,13 +597,17 @@ void merge(int arr[], int lo, int mid, int hi) {
     free(left);
     free(right);
 }""",
-        {1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7,
-         10: (12, 13), 11: (14, 15), 12: 16, 13: 16, 14: 17, 15: 18, 16: 19,
-         17: 20, 18: 21, 19: 22, 20: 23, 21: 25, 22: 27, 23: 28, 24: 29,
-         25: 30, 26: 32, 27: 33, 28: 34, 29: 35},
+        _shifted(
+            {1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7,
+             10: (12, 13), 11: (14, 15), 12: 16, 13: 16, 14: 17, 15: 18,
+             16: 19, 17: 20, 18: 21, 19: 22, 20: 23, 21: 25, 22: 27, 23: 28,
+             24: 29, 25: 30, 26: 32, 27: 33, 28: 34, 29: 35},
+            2),   # 2: the prototype and the blank line at the top
     ),
     "C++": (
-        """void mergeSort(vector<int>& arr, int lo, int hi) {
+        """void merge(vector<int>& arr, int lo, int mid, int hi);
+
+void mergeSort(vector<int>& arr, int lo, int hi) {
     if (lo >= hi)
         return;
     int mid = (lo + hi) / 2;
@@ -611,10 +642,12 @@ void merge(vector<int>& arr, int lo, int mid, int hi) {
         k++;
     }
 }""",
-        {1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7,
-         10: 11, 11: 12, 12: 13, 13: 14, 14: 15, 15: 16, 16: 17, 17: 18,
-         18: 19, 19: 20, 20: 21, 21: 23, 22: 25, 23: 26, 24: 27, 25: 28,
-         26: 30, 27: 31, 28: 32, 29: 33},
+        _shifted(
+            {1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7,
+             10: 11, 11: 12, 12: 13, 13: 14, 14: 15, 15: 16, 16: 17, 17: 18,
+             18: 19, 19: 20, 20: 21, 21: 23, 22: 25, 23: 26, 24: 27, 25: 28,
+             26: 30, 27: 31, 28: 32, 29: 33},
+            2),   # 2: the prototype and the blank line at the top
     ),
     "Java": (
         """static void mergeSort(int[] arr, int lo, int hi) {
@@ -713,7 +746,13 @@ def merge_sort(a):
     return marks
 
   def state(message, lo, hi, mid=None, k=None, placed=None):
-    return {"marks": colors(lo, hi, mid, k, placed), "message": message}
+    pointers = {"lo": lo, "hi": hi}
+    if k is None and mid is not None:
+      pointers["mid"] = mid
+    if k is not None and k <= hi:   # (k = hi + 1 once the range is done)
+      pointers["k"] = k
+    return {"marks": colors(lo, hi, mid, k, placed), "message": message,
+            "pointers": pointers}
 
   def sort(lo, hi):
     yield 1, state(f"merge_sort(lo={lo}, hi={hi})", lo, hi)
@@ -1009,7 +1048,9 @@ procedure CountingSortByDigit(arr, exp)
         {i: i for i in _RADIX_IDS},
     ),
     "C": (
-        """void radix_sort(int arr[], int n) {
+        """void counting_sort_by_digit(int arr[], int n, int exp);
+
+void radix_sort(int arr[], int n) {
     int max_val = arr[0];
     for (int i = 1; i < n; i++)
         if (arr[i] > max_val) max_val = arr[i];
@@ -1038,12 +1079,16 @@ void counting_sort_by_digit(int arr[], int n, int exp) {
         arr[i] = output[i];
     free(output);
 }""",
-        {1: 1, 2: (2, 4), 3: 5, 4: 6, 5: 7, 6: 8,
-         8: 12, 9: 12, 10: 13, 11: 14, 12: 15, 13: 16, 14: 17,
-         15: 19, 16: 20, 17: 21, 18: 22, 19: 23, 20: 24, 21: 26, 22: 27},
+        _shifted(
+            {1: 1, 2: (2, 4), 3: 5, 4: 6, 5: 7, 6: 8,
+             8: 12, 9: 12, 10: 13, 11: 14, 12: 15, 13: 16, 14: 17,
+             15: 19, 16: 20, 17: 21, 18: 22, 19: 23, 20: 24, 21: 26, 22: 27},
+            2),   # 2: the prototype and the blank line at the top
     ),
     "C++": (
-        """void radixSort(vector<int>& arr) {
+        """void countingSortByDigit(vector<int>& arr, int exp);
+
+void radixSort(vector<int>& arr) {
     int maxVal = *max_element(arr.begin(), arr.end());
     int exp = 1;
     while (maxVal / exp > 0) {
@@ -1070,7 +1115,7 @@ void countingSortByDigit(vector<int>& arr, int exp) {
     for (int i = 0; i < n; i++)
         arr[i] = output[i];
 }""",
-        dict(_RADIX_CPP_MAP),
+        _shifted(_RADIX_CPP_MAP, 2),   # 2: the prototype and the blank line
     ),
     "Java": (
         """static void radixSort(int[] arr) {
@@ -1293,7 +1338,9 @@ end function""",
         list(_QUICK_BRACE_MAP),
     ),
     "C": (
-        """void quickSort(int arr[], int low, int high) {
+        """int partition(int arr[], int low, int high);
+
+void quickSort(int arr[], int low, int high) {
     if (low < high) {
         int p = partition(arr, low, high);
         quickSort(arr, low, p - 1);
@@ -1313,10 +1360,12 @@ int partition(int arr[], int low, int high) {
     int t = arr[i + 1]; arr[i + 1] = arr[high]; arr[high] = t;
     return i + 1;
 }""",
-        list(_QUICK_BRACE_MAP),
+        _shifted(_QUICK_BRACE_MAP, 2),   # 2: the prototype and the blank line
     ),
     "C++": (
-        """void quickSort(vector<int>& arr, int low, int high) {
+        """int partition(vector<int>& arr, int low, int high);
+
+void quickSort(vector<int>& arr, int low, int high) {
     if (low < high) {
         int p = partition(arr, low, high);
         quickSort(arr, low, p - 1);
@@ -1336,7 +1385,7 @@ int partition(vector<int>& arr, int low, int high) {
     swap(arr[i + 1], arr[high]);
     return i + 1;
 }""",
-        list(_QUICK_BRACE_MAP),
+        _shifted(_QUICK_BRACE_MAP, 2),   # 2: the prototype and the blank line
     ),
     "Java": (
         """static void quickSort(int[] arr, int low, int high) {
@@ -1392,7 +1441,9 @@ def quick_sort(a):
   """
   placed = set()  # positions that are final
 
-  def state(message, low=None, high=None, pivot=None, i=None, j=None):
+  def state(message, low=None, high=None, pivot=None, i=None, j=None,
+            swapped=False, p=None):
+    # swapped: two values really traded places (for the Swaps counter)
     marks = {}
     if low is not None:
       for x in range(low, high + 1):
@@ -1405,7 +1456,20 @@ def quick_sort(a):
       marks[j] = "comparing"
     if pivot is not None:
       marks[pivot] = "pivot"
-    return {"marks": marks, "message": message}
+    # the pointers below the bars, named as in the code
+    pointers = {}
+    if low is not None and pivot is None and low <= high:
+      pointers.update(low=low, high=high)
+    if pivot is not None:
+      pointers["high" if pivot == high else "i+1"] = pivot
+    if i is not None and low is not None and i >= low:
+      pointers["i"] = i
+    if j is not None:
+      pointers["j"] = j
+    if p is not None:
+      pointers = {"p": p}
+    return {"marks": marks, "message": message, "swapped": swapped,
+            "pointers": pointers}
 
   def sort(low, high):
     if low >= high:
@@ -1420,7 +1484,7 @@ def quick_sort(a):
     yield 2, state(f"{low} < {high}, so partition this range", low, high)
     p = yield from partition(low, high)
     placed.add(p)
-    yield 3, state(f"p = {p}: {a[p]} is in its final place", low, high)
+    yield 3, state(f"p = {p}: {a[p]} is in its final place", low, high, p=p)
     yield 4, state(f"Sort the left part ({low}..{p - 1})", low, p - 1)
     yield from sort(low, p - 1)
     yield 5, state(f"Sort the right part ({p + 1}..{high})", p + 1, high)
@@ -1442,10 +1506,14 @@ def quick_sort(a):
         a[i], a[j] = a[j], a[i]
         msg = (f"Swap {a[j]} and {a[i]}" if i != j
                else f"{a[i]} is already on the left side")
-        yield 13, state(msg, low, high, pivot=high, i=i, j=j)
+        yield 13, state(msg, low, high, pivot=high, i=i, j=j,
+                        swapped=i != j)
     a[i + 1], a[high] = a[high], a[i + 1]
-    yield 14, state(f"Put the pivot {pivot} at position {i + 1}",
-                    low, high, pivot=i + 1)
+    if i + 1 == high:
+      msg = f"The pivot {pivot} is already at position {i + 1}"
+    else:
+      msg = f"Put the pivot {pivot} at position {i + 1}"
+    yield 14, state(msg, low, high, pivot=i + 1, swapped=i + 1 != high)
     yield 15, state(f"Return {i + 1}", low, high, pivot=i + 1)
     return i + 1
 
@@ -1456,16 +1524,18 @@ def quick_sort(a):
 # ---------------------------------------------------------------------------
 # Counter rules (see "Learning extras" at the top)
 # ---------------------------------------------------------------------------
+# These read flags the generators set, never the message text, so
+# rewording a message can't change a count.
 def _real_swap(state):
   """Selection / Quick: count a swap only when two values really trade
   places (not "already in place / already on the left side")."""
-  return (state.get("message") or "").startswith("Swap")
+  return bool(state.get("swapped"))
 
 
 def _real_compare(state):
   """Insertion: step 5 is also shown when j runs off the start, which
   compares nothing."""
-  return (state.get("message") or "").startswith("Is ")
+  return bool(state.get("compared"))
 
 
 def empty_counts(info):
@@ -1638,13 +1708,13 @@ ALGORITHMS = {
             ("comparing", "Reading"),
             ("active", "Bucket being updated"),
             ("swapping", "Just placed / copied"),
-            ("#977474", "Current digit"),  # matches DIGIT_COLOR
+            ("digit", "Current digit"),  # a sample digit (see sorting.py)
         ],
     },
     "Quick": {
         "counters": [
             ("Comparisons", {11: True}),
-            ("Swaps", {13: _real_swap, 14: True}),
+            ("Swaps", {13: _real_swap, 14: _real_swap}),
             ("Partitions", {8: True}),
         ],
         "complexity": {
@@ -1668,6 +1738,216 @@ ALGORITHMS = {
     },
 }
 
+# ---------------------------------------------------------------------------
+# "About this algorithm" (the (i) card): what it is, how it works, a worked
+# example, when to use it, and the points worth remembering. The complexity
+# section of the card comes from "complexity" above.
+# ---------------------------------------------------------------------------
+ABOUT = {
+    "Bubble": dict(
+        title="Bubble Sort",
+        summary="Repeatedly walks through the list and swaps neighbours that "
+                "are in the wrong order. After each pass the largest value "
+                "left has \"bubbled\" to the end, so the sorted part grows "
+                "from the right.",
+        steps=[
+            "Compare the first two values; swap them if the left one is "
+            "bigger.",
+            "Move one place right and repeat, up to the end of the unsorted "
+            "part.",
+            "The largest value is now at the end: it is in its final place.",
+            "Repeat for the rest. If a whole pass makes no swaps, the list is "
+            "sorted, so stop early.",
+        ],
+        example="[5, 3, 8, 1]\n"
+                "Pass 1: 5>3 swap, 5<8 ok, 8>1 swap   ->  [3, 5, 1, 8]\n"
+                "Pass 2: 3<5 ok, 5>1 swap             ->  [3, 1, 5, 8]\n"
+                "Pass 3: 3>1 swap                     ->  [1, 3, 5, 8]",
+        use="Teaching, and very small or almost-sorted lists (the early stop "
+            "makes a sorted list take one pass). Too slow for large data.",
+        tips=[
+            "Stable: equal values keep their order, because only strictly "
+            "bigger values are swapped (>, not >=).",
+            "After pass k the last k values are final, so each pass can stop "
+            "one place earlier.",
+            "Without the \"swapped\" check even a sorted list costs O(n²).",
+        ],
+    ),
+    "Selection": dict(
+        title="Selection Sort",
+        summary="Keeps a sorted part on the left and an unsorted part on the "
+                "right. Each pass selects the smallest value in the unsorted "
+                "part and swaps it into the next slot of the sorted part.",
+        steps=[
+            "Start with slot i = 0.",
+            "Scan from i to the end, remembering where the smallest value "
+            "is.",
+            "Swap that smallest value into slot i.",
+            "Move to slot i + 1 and repeat until one value is left.",
+        ],
+        example="[5, 3, 8, 1]\n"
+                "i=0: smallest is 1, swap with 5   ->  [1, 3, 8, 5]\n"
+                "i=1: smallest is 3, already there ->  [1, 3, 8, 5]\n"
+                "i=2: smallest is 5, swap with 8   ->  [1, 3, 5, 8]",
+        use="When writing to memory is expensive (for example flash storage): "
+            "it makes at most n - 1 swaps. Otherwise insertion sort is "
+            "usually the better simple sort.",
+        tips=[
+            "Always about n²/2 comparisons, even on a sorted list: it cannot "
+            "stop early.",
+            "Not stable: the long swap can jump a value past an equal one "
+            "([2a, 2b, 1] becomes [1, 2b, 2a]).",
+            "At most n - 1 swaps, the fewest of the simple sorts.",
+        ],
+    ),
+    "Insertion": dict(
+        title="Insertion Sort",
+        summary="Builds the sorted list one value at a time, like sorting "
+                "playing cards in your hand: take the next value and slide it "
+                "left into its place among the ones already sorted.",
+        steps=[
+            "The first value on its own is sorted.",
+            "Take the next value (the key) out of the row.",
+            "Shift every bigger value of the sorted part one place right.",
+            "Drop the key into the gap that is left.",
+            "Repeat for every value.",
+        ],
+        example="[5, 3, 8, 1]\n"
+                "key 3: shift 5            ->  [3, 5, 8, 1]\n"
+                "key 8: nothing is bigger  ->  [3, 5, 8, 1]\n"
+                "key 1: shift 8, 5 and 3   ->  [1, 3, 5, 8]",
+        use="Small lists and nearly sorted data, where it is very fast. Real "
+            "sorts use it for small pieces: Python's Timsort, and C++'s "
+            "std::sort for short ranges.",
+        tips=[
+            "Stable and in place (O(1) extra space).",
+            "Its work grows with the number of pairs that are out of order: 0 "
+            "for a sorted list, n(n - 1)/2 for a reversed one.",
+            "It shifts instead of swapping: each step moves one value one "
+            "place, and the key is written only once, at the end.",
+        ],
+    ),
+    "Merge": dict(
+        title="Merge Sort",
+        summary="Divide and conquer: split the list in half, sort each half "
+                "(by splitting it again), then merge the two sorted halves "
+                "into one sorted list.",
+        steps=[
+            "A range with one value is already sorted.",
+            "Split the range at the middle.",
+            "Sort the left half, then the right half, the same way "
+            "(recursion).",
+            "Merge: compare the first values of the two halves, copy the "
+            "smaller one, and repeat until both halves are used up.",
+        ],
+        example="[5, 3, 8, 1]\n"
+                "split:        [5, 3]   [8, 1]\n"
+                "sort halves:  [3, 5]   [1, 8]\n"
+                "merge:        1 (right), 3, 5 (left), 8  ->  [1, 3, 5, 8]",
+        use="When you need a guaranteed O(n log n) and a stable sort: sorting "
+            "linked lists, sorting files too big for memory, and stable "
+            "library sorts.",
+        tips=[
+            "Always O(n log n): the order of the input doesn't matter.",
+            "Needs O(n) extra memory for the copied halves, unlike quick "
+            "sort.",
+            "Stable, because on a tie the merge takes from the left half "
+            "(<=).",
+        ],
+    ),
+    "Counting": dict(
+        title="Counting Sort",
+        summary="Never compares two values. It counts how many times each "
+                "value appears, turns the counts into positions, then puts "
+                "every value straight into its place.",
+        steps=[
+            "Find the largest value k and make a count array of k + 1 "
+            "zeros.",
+            "For each value x, add 1 to count[x].",
+            "Make running totals (count[i] += count[i - 1]): count[x] is now "
+            "one past the last position for x.",
+            "Walk the input from the end: decrease count[x] and write x at "
+            "output[count[x]].",
+            "Copy the output back into the list.",
+        ],
+        example="[3, 1, 3, 0]\n"
+                "count of 0..3:   [1, 1, 0, 2]\n"
+                "running totals:  [1, 2, 2, 4]\n"
+                "from the end:    0 -> slot 0, 3 -> slot 3,\n"
+                "                 1 -> slot 1, 3 -> slot 2\n"
+                "output:          [0, 1, 3, 3]",
+        use="Whole numbers in a small range, like grades 0 to 100 or ages. "
+            "It is also the step radix sort runs for each digit.",
+        tips=[
+            "O(n + k): great when k (the largest value) is small, wasteful "
+            "when it is huge: sorting [1, 1000000] needs a million counters.",
+            "Only works for whole numbers 0 and up (or keys you can turn into "
+            "them).",
+            "Walking the input backwards in the placing step is what keeps "
+            "it stable.",
+        ],
+    ),
+    "Radix": dict(
+        title="Radix Sort (LSD)",
+        summary="Sorts numbers one digit at a time, starting with the ones "
+                "digit. Each pass is a stable counting sort on that digit; "
+                "after the last digit, the list is fully sorted.",
+        steps=[
+            "Find the largest value, to know how many digits to sort by.",
+            "Sort every number by its ones digit (a stable counting sort with "
+            "buckets 0 to 9).",
+            "Sort by the tens digit, then the hundreds, and so on.",
+            "Stop after the largest value's highest digit.",
+        ],
+        example="[170, 45, 75, 90]\n"
+                "by ones:      [170, 90, 45, 75]\n"
+                "by tens:      [45, 170, 75, 90]\n"
+                "by hundreds:  [45, 75, 90, 170]",
+        use="Many whole numbers (or fixed-length keys such as IDs, dates or "
+            "postal codes) with a few digits each; then it beats any "
+            "comparison sort.",
+        tips=[
+            "Every pass must be stable, or the order from the earlier digits "
+            "is lost.",
+            "Time is O(d · (n + 10)) for d digits: numbers ten times bigger "
+            "only add one pass.",
+            "Negative numbers need extra care (for example, sort them "
+            "separately).",
+        ],
+    ),
+    "Quick": dict(
+        title="Quick Sort",
+        summary="Divide and conquer: pick a pivot, move the smaller values to "
+                "its left and the bigger ones to its right (partition), then "
+                "sort each side the same way. After a partition the pivot is "
+                "in its final place.",
+        steps=[
+            "Pick the last value of the range as the pivot.",
+            "Partition: scan the range; each value <= pivot is swapped into "
+            "the front part.",
+            "Swap the pivot just after the front part: it is now in its "
+            "final position p.",
+            "Quick sort the part before p and the part after p.",
+        ],
+        example="[5, 3, 8, 1, 4]   pivot = 4\n"
+                "partition:   [3, 1, 4, 5, 8]   (4 is in its final place)\n"
+                "left [3, 1] -> [1, 3],  right [5, 8] stays\n"
+                "result:      [1, 3, 4, 5, 8]",
+        use="The usual choice for sorting in memory: very fast in practice "
+            "and in place. C++'s std::sort (introsort) is built on it.",
+        tips=[
+            "A bad pivot ruins it: with the last value as pivot, an already "
+            "sorted list gives O(n²). A random or median-of-three pivot "
+            "avoids that.",
+            "Not stable.",
+            "Uses O(log n) extra memory for the recursion when the splits "
+            "are balanced.",
+        ],
+    ),
+}
+for _name, _about in ABOUT.items():
+  ALGORITHMS[_name]["about"] = _about
+
 # Shown for algorithms that aren't connected yet.
 DEFAULT_LEGEND = [
     ("default", "Unsorted"),
@@ -1680,7 +1960,9 @@ DEFAULT_LEGEND = [
 # ---------------------------------------------------------------------------
 # Input helpers
 # ---------------------------------------------------------------------------
-MIN_SIZE, MAX_SIZE = 5, 60
+# The Size slider's range, and the most numbers Create accepts. Past about
+# 30 bars the numbers get too small to read and the bars too thin.
+MIN_SIZE, MAX_SIZE = 5, 30
 MAX_VALUE = 999
 
 # (lowest value, highest value for Random or None, highest value the user may

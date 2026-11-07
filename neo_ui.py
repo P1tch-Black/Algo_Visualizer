@@ -14,30 +14,28 @@ import asyncio
 
 import flet as ft
 
-# ---------------------------------------------------------
-# Palette
-# ---------------------------------------------------------
-BASE = "#EFE9E0"   # a step below white so the white highlight shows
-SHADOW_DARK = "#CDC1AF"
-SHADOW_LIGHT = "#FDFCFA"  # white toned down 15% toward the page color
-TEXT_PRIMARY = "#3A3430"
-TEXT_MUTED = "#6F655C"  # a bit darker to stay readable on the new base
-DIVIDER = "#DED4C6"
-ACCENT = "#4C7BD9"
-PRESSED_TEXT = "#801414"  # text/icon color for pressed-in items
-NAV_ICON = "#5A524C"                      # sidebar icon color (unselected)
-INSET_GRADIENT = ["#E2D9CB", "#F7F2EA"]   # pressed-in fill
-INSET_BORDER = "#DCD2C3"                  # pressed-in outline
+import palette
+# Also re-exported for the pages (neo_ui.STATE_COLORS, neo_ui.INK_ON_PASTEL…).
+from palette import (CREAM_ON_MAROON, INK_ON_PASTEL, LINE_GREY, MAROON,  # noqa: F401
+                     MAROON_FIXED, PASTEL_EDGE, STATE_COLORS)
 
-# Colors for visualization states (soft pastels that suit neomorphism).
-STATE_COLORS = {
-    "default": "#B8C7E0",
-    "comparing": "#F2C879",
-    "swapping": "#F09A9A",
-    "sorted": "#8FD6B0",
-    "pivot": "#B79BE6",
-    "active": "#7C9FE8",
-}
+# ---------------------------------------------------------
+# Palette: the current theme's colors (palette.py has every value). They
+# start as the light theme; theme.apply_theme swaps them for dark mode, so
+# read them as neo_ui.BASE etc. (not copied at import) to follow the theme.
+# ---------------------------------------------------------
+BASE = palette.LIGHT["BASE"]
+SHADOW_DARK = palette.LIGHT["SHADOW_DARK"]
+SHADOW_LIGHT = palette.LIGHT["SHADOW_LIGHT"]
+TEXT_PRIMARY = palette.LIGHT["TEXT_PRIMARY"]
+TEXT_MUTED = palette.LIGHT["TEXT_MUTED"]
+DIVIDER = palette.LIGHT["DIVIDER"]
+ACCENT = palette.LIGHT["ACCENT"]               # play button, sliders
+PRESSED_TEXT = palette.LIGHT["PRESSED_TEXT"]   # text/icon of pressed-in items
+NAV_ICON = palette.LIGHT["NAV_ICON"]           # sidebar icon (unselected)
+INSET_GRADIENT = [palette.LIGHT["INSET_A"], palette.LIGHT["INSET_B"]]
+INSET_BORDER = palette.LIGHT["INSET_BORDER"]   # pressed-in outline
+HIGHLIGHT = palette.LIGHT["HIGHLIGHT"]         # the active code line
 
 
 # ---------------------------------------------------------
@@ -105,7 +103,6 @@ def add_press_effect(control, rest_shadow=None, hover_shadow=None):
   """Make `control` shrink (and flatten its shadow) while it is clicked.
   rest_shadow / hover_shadow: functions returning the normal and hovered
   shadow, for raised buttons. Leave them out to only shrink (chips, nav)."""
-  import asyncio
 
   control.scale = 1
   control.animate_scale = ft.Animation(PRESS_MS, ft.AnimationCurve.EASE_OUT)
@@ -290,10 +287,10 @@ def neo_icon_button(icon, tooltip=None, on_click=None, accent=False, size=44):
 # ---------------------------------------------------------
 # The sidebar is a maroon rail (same in light and dark mode). Items are cream
 # on maroon; the active one is a cream tile with maroon ink.
-RAIL_COLOR = "#801414"
-RAIL_INK = "#F3ECE3"
-RAIL_ACTIVE_BG = "#F3ECE3"
-RAIL_ACTIVE_INK = "#811414"   # (not #801414: dark mode leaves it maroon)
+RAIL_COLOR = MAROON
+RAIL_INK = palette.RAIL_CREAM
+RAIL_ACTIVE_BG = palette.RAIL_CREAM
+RAIL_ACTIVE_INK = MAROON_FIXED   # stays maroon in dark mode (see palette.py)
 RAIL_HOVER = "#26FFFFFF"   # faint light tint under the mouse (15%)
 _nav_active = set()
 
@@ -354,70 +351,6 @@ def set_nav_active(item, active):
 
 
 # ---------------------------------------------------------
-# Header bar
-# ---------------------------------------------------------
-HEADER_COLOR = BASE  # the header sits on the page color
-HEADER_TEXT = "#801414"      # the "AlgoLens" wordmark (dark mode recolors it)
-HEADER_SUBTEXT = TEXT_MUTED
-
-
-def neo_header(title, subtitle, logo, on_logo_click, logo_size=56):
-  """Top header bar. `logo` is any control (an Icon now, an Image later).
-  Clicking the logo button calls on_logo_click.
-  Returns (header, logo_button)."""
-  logo_btn = ft.Container(
-      content=logo,
-      width=logo_size,
-      height=logo_size,
-      border_radius=14,
-      alignment=ft.Alignment(0, 0),
-      bgcolor=None,  # no square behind the logo
-      ink=True,
-      tooltip="Show / hide menu",
-      on_click=on_logo_click,
-  )
-
-  def on_hover(e):
-    # faint highlight only while hovering (remove this function and the
-    # `logo_btn.on_hover = on_hover` line below for no hover effect)
-    #e.control.bgcolor = "#D5CCBF" if _is_hover(e) else None
-    e.control.update()
-
-  logo_btn.on_hover = on_hover
-  hand_cursor(logo_btn)
-
-  header = ft.Container(
-      content=ft.Row(
-          [
-              logo_btn,
-              ft.Column(
-                  [
-                      ft.Text(
-                          title,
-                          size=22,
-                          weight=ft.FontWeight.BOLD,
-                          color=HEADER_TEXT,
-                      ),
-                  ]
-                  # an empty subtitle would push the title off-center
-                  + ([ft.Text(subtitle, size=12, color=HEADER_SUBTEXT)]
-                     if subtitle else []),
-                  spacing=0,
-                  tight=True,
-              ),
-          ],
-          spacing=16,
-          vertical_alignment=ft.CrossAxisAlignment.CENTER,
-      ),
-      padding=ft.Padding.symmetric(horizontal=18, vertical=10),
-      border_radius=20,
-  )
-  #make_raised(header, 5, 10)
-  header.bgcolor = HEADER_COLOR
-  return header, logo_btn
-
-
-# ---------------------------------------------------------
 # Inputs
 # ---------------------------------------------------------
 # main.py puts the "open the help card" function here, for the "?" buttons.
@@ -450,7 +383,6 @@ def _safe_update(control):
 def _run_quietly(result):
   """Newer Flet makes some methods (focus, scroll_to) async: schedule the
   coroutine and ignore its errors."""
-  import asyncio
   if not asyncio.iscoroutine(result):
     return
 
@@ -506,7 +438,8 @@ def neo_text_field(hint, width=170, on_submit=None):
 
   field = ft.TextField(
       hint_text=hint,
-      border=ft.InputBorder.NONE,
+      # (InputBorder.NONE is deprecated and goes away in Flet 1.3)
+      border=ft.NoInputBorder(),
       bgcolor=ft.Colors.TRANSPARENT,
       text_size=14,
       color=TEXT_PRIMARY,
@@ -599,7 +532,6 @@ def _sync_marquee(m):
 
 
 async def _marquee_wait(seconds):
-  import asyncio
   steps = max(1, int(seconds / 0.2))
   for _ in range(steps):
     for m in _marquees:
@@ -716,17 +648,17 @@ def _set_icon(icon_control, value):
     icon_control.name = value
 
 
-# Words that mark a step message as a problem (shown in the warning style).
-_PROBLEM_WORDS = ("overflow", "underflow", "not found", "nothing to",
-                  "is empty.")
+def shorten(value, limit):
+  """The value as text, cut to `limit` characters ("~" marks a cut), so a
+  long value can't overflow its box. Returns (text, was_cut)."""
+  text = str(value)
+  if len(text) <= limit:
+    return text, False
+  return text[:max(1, limit - 1)] + "~", True
 
 
-def message_kind(text):
-  """"error" for messages about a failed operation, otherwise "info"."""
-  lowered = (text or "").lower()
-  return "error" if any(w in lowered for w in _PROBLEM_WORDS) else "info"
-
-
+# (Whether a step message is a problem comes from the step itself: the logic
+# files mark them with "kind": "error". Never guess it from the wording.)
 def make_status(text="", max_lines=2):
   """A status message with an optional icon in front.
   Returns (control, say). Use say(text) for normal messages,
@@ -1004,9 +936,11 @@ def build_view(
     # Step back: hidden until a page supports it (see enable_step_back).
     back = neo_icon_button(ft.Icons.SKIP_PREVIOUS_ROUNDED, "Step back  (←)")
     back.visible = False
-    speed_box, speed_slider = neo_slider(1, 10, 5, width=160)
-    speed_slider.divisions = 9     # whole steps 1..10
-    speed_slider.label = "{value}"  # shows the speed while dragging
+    speed_box, speed_slider = neo_slider(1, len(SPEEDS), DEFAULT_SPEED,
+                                         width=160)
+    speed_slider.divisions = len(SPEEDS) - 1   # whole positions only
+    # (no bubble: it could only show the position, not the "2×"; the dock's
+    # "Speed 2×" label shows the speed instead, see dock_page)
     handles["playback"] = {
         "play": play,
         "pause": pause,
@@ -1046,6 +980,34 @@ def build_view(
 #                       drawing                              | code
 #                                                            | step message
 #   dock (floating):    [ inputs  actions | reset pause ] (PLAY) [ step | speed ]
+# ---------------------------------------------------------
+# Speed: one scale for every page. The slider has 10 positions (1..10, the
+# value saved in the settings); each is a speed multiplier, 1x in the
+# middle. Every page says how long one step takes at 1x (its natural pace)
+# and gets its delay from step_delay(), so "2x" means twice as fast as
+# normal on every page.
+# ---------------------------------------------------------
+SPEEDS = (0.25, 0.4, 0.6, 0.8, 1, 1.5, 2, 3, 5, 8)   # slider position 1..10
+DEFAULT_SPEED = 5                                    # the position of 1x
+
+
+def speed_multiplier(handles):
+  """The multiplier the page's Speed slider is set to (1 = normal)."""
+  position = handles["speed_slider"].value or DEFAULT_SPEED
+  index = max(1, min(len(SPEEDS), int(round(position)))) - 1
+  return SPEEDS[index]
+
+
+def step_delay(handles, seconds_at_1x):
+  """Seconds between steps: the page's 1x pace, at the slider's speed."""
+  return seconds_at_1x / speed_multiplier(handles)
+
+
+def speed_text(multiplier):
+  """0.25 -> "0.25×", 1.0 -> "1×", 1.5 -> "1.5×"."""
+  return f"{multiplier:g}×"
+
+
 PLAY_SIZE = 58          # the big Play button in the dock
 DOCK_BUTTON = 38        # the other round buttons in the dock
 DOCK_SLIDER_WIDTH = 90   # the sliders in the dock (Speed, Size, Nodes…)
@@ -1181,40 +1143,182 @@ def _info_chip(label, value, strong=False):
   return chip, value_text
 
 
+# ---------------------------------------------------------
+# "About this algorithm" card: opened by the (i) button in a topic's info
+# strip. It explains the algorithm (or data structure) currently selected:
+#   about = {"title": "Bubble Sort", "summary": "...",
+#            "steps": ["...", ...],          How it works (numbered)
+#            "example": "multi-line\ntrace",  a worked example
+#            "use": "...",                   When to use it
+#            "tips": ["...", ...]}           Good to know
+# plus the complexity chips and their "why" note. Built fresh each time it
+# opens, so it always has the current theme's colors.
+# ---------------------------------------------------------
+ABOUT_CARD = {"overlay": None, "page": None}
+ABOUT_CARD_WIDTH = 680
+
+
+def about_card_open():
+  return ABOUT_CARD["overlay"] is not None
+
+
+def close_about_card(e=None):
+  overlay, page = ABOUT_CARD["overlay"], ABOUT_CARD["page"]
+  ABOUT_CARD.update(overlay=None, page=None)
+  if overlay is not None and page is not None:
+    try:
+      page.overlay.remove(overlay)
+      page.update()
+    except Exception:
+      pass
+
+
+def _about_section(title, body):
+  return ft.Column(
+      [ft.Text(title, size=11.5, weight=ft.FontWeight.BOLD, color=TEXT_MUTED,
+               style=ft.TextStyle(letter_spacing=1.1)), body],
+      spacing=8, tight=True)
+
+
+def about_card(about, rows=(), note=None, active=None):
+  """The card's content column (see ABOUT_CARD)."""
+  text = dict(size=13.5, color=TEXT_PRIMARY)
+  close = neo_icon_button(_icon("CLOSE_ROUNDED"), "Close  (Esc)", size=36,
+                          on_click=close_about_card)
+  parts = [
+      ft.Row([ft.Column([ft.Text("ABOUT THIS ALGORITHM", size=11.5,
+                                 weight=ft.FontWeight.BOLD,
+                                 color=PRESSED_TEXT,
+                                 style=ft.TextStyle(letter_spacing=1.2)),
+                         ft.Text(about.get("title", ""), size=22,
+                                 weight=ft.FontWeight.BOLD,
+                                 color=TEXT_PRIMARY)],
+                        spacing=2, tight=True, expand=True),
+              ft.Container(width=CLOSE_ROOM)],   # the close button's place
+             vertical_alignment=ft.CrossAxisAlignment.START),
+  ]
+  if about.get("summary"):
+    parts.append(ft.Text(about["summary"], size=14.5, color=TEXT_PRIMARY))
+  if about.get("steps"):
+    parts.append(_about_section("HOW IT WORKS", ft.Column(
+        [ft.Row([ft.Container(
+                    content=ft.Text(str(i), size=11.5,
+                                    weight=ft.FontWeight.BOLD,
+                                    color=PRESSED_TEXT),
+                    width=22, height=22, border_radius=11,
+                    alignment=ft.Alignment(0, 0),
+                    border=ft.Border.all(1.2, PRESSED_TEXT)),
+                 ft.Text(step, expand=True, **text)],
+                spacing=10, vertical_alignment=ft.CrossAxisAlignment.START)
+         for i, step in enumerate(about["steps"], 1)],
+        spacing=8, tight=True)))
+  if about.get("example"):
+    example = ft.Container(
+        content=ft.Text(about["example"], size=13, color=TEXT_PRIMARY,
+                        font_family="Consolas", selectable=True),
+        padding=ft.Padding.symmetric(horizontal=14, vertical=12),
+        border_radius=12)
+    make_inset(example)
+    parts.append(_about_section("EXAMPLE", ft.Row([example])))
+  if rows or note:
+    chips = []
+    for label, value in rows:
+      chip, _ = _info_chip(label, value,
+                           strong=(active is None or label == active))
+      chips.append(chip)
+    body = ([ft.Row(chips, wrap=True, spacing=8, run_spacing=8)]
+            if chips else [])
+    if note:
+      body.append(ft.Text(note, **text))
+    parts.append(_about_section("COMPLEXITY",
+                                ft.Column(body, spacing=10, tight=True)))
+  if about.get("use"):
+    parts.append(_about_section("WHEN TO USE IT",
+                                ft.Text(about["use"], **text)))
+  if about.get("tips"):
+    parts.append(_about_section("GOOD TO KNOW", ft.Column(
+        [ft.Row([ft.Text("•", size=14, weight=ft.FontWeight.BOLD,
+                         color=PRESSED_TEXT),
+                 ft.Text(tip, expand=True, **text)],
+                spacing=8, vertical_alignment=ft.CrossAxisAlignment.START)
+         for tip in about["tips"]],
+        spacing=6, tight=True)))
+  return with_close_button(
+      ft.Column(parts, spacing=18, tight=True, scroll=ft.ScrollMode.AUTO),
+      close)
+
+
+CLOSE_ROOM = 44   # room kept at the top right of a card for its close button
+
+
+def with_close_button(content, close):
+  """`content` with the close button laid over its top-right corner.
+
+  The button can't go inside the scrolling column: a scrolling area clips
+  whatever is in it to its edges, which cut off the button's shadow along
+  the top. Laid over it (in a stack that doesn't clip), the shadow shows in
+  full, and the button stays put while the card scrolls."""
+  return ft.Stack(
+      [content, ft.Container(content=close, top=0, right=0)],
+      clip_behavior=ft.ClipBehavior.NONE,
+  )
+
+
+def floating_shadow():
+  """The shadow of a card floating over the dimmed page (the About and Help
+  cards): a soft dark drop shadow. The raised_shadow() highlight would show
+  as a glowing white rim on the dim backdrop. It is a fixed color, so it
+  suits both themes."""
+  return [ft.BoxShadow(blur_radius=36, spread_radius=0, color="#4D000000",
+                       offset=ft.Offset(0, 14))]
+
+
+def open_about_card(page, about, rows=(), note=None, active=None):
+  """Show the card over the whole window (a click outside it, the x or Esc
+  closes it)."""
+  close_about_card()
+  card = neo_card(about_card(about, rows, note, active), padding=28,
+                  radius=22, width=ABOUT_CARD_WIDTH)
+  card.shadow = floating_shadow()
+  card.on_click = lambda e: None   # clicks on the card don't close it
+  overlay = ft.Container(
+      content=card, alignment=ft.Alignment(0, 0), bgcolor="#66000000",
+      padding=40, left=0, top=0, right=0, bottom=0,
+      on_click=close_about_card)
+  ABOUT_CARD.update(overlay=overlay, page=page)
+  page.overlay.append(overlay)
+  page.update()
+
+
 def make_info_bar(handles):
   """The strip under a topic's drawing: live counters on the left, the
-  complexity of the current algorithm / operation on the right, and a
-  "why?" note that opens from the (i) button. Hidden until a page uses it.
+  complexity of the current algorithm / operation on the right, and an (i)
+  button that opens the "About this algorithm" card. Hidden until a page
+  uses it.
 
   Adds to handles:
     set_counts({"Comparisons": 12, "Swaps": 5})   values update in place
-    set_complexity([("Worst", "O(n²)"), ...], note="why...", active=None)
+    set_complexity([("Worst", "O(n²)"), ...], note="why...", active=None,
+                   about={...})
         active: the label to emphasize (e.g. the operation that just ran)
+        about:  what the (i) card explains (see ABOUT_CARD)
   """
   counters = ft.Row([], spacing=8, wrap=True, run_spacing=8)
   complexity = ft.Row([], spacing=8, wrap=True, run_spacing=8)
-  note_text = ft.Text("", size=12.5, color=TEXT_PRIMARY)
-  note = ft.Container(content=note_text, visible=False,
-                      padding=ft.Padding.symmetric(horizontal=14, vertical=10),
-                      border_radius=14)
-  make_inset(note)
   info_icon = ft.Icon(_icon("INFO_OUTLINE_ROUNDED", "INFO_OUTLINE"), size=18,
                       color=TEXT_MUTED)
   info_button = ft.Container(content=info_icon, width=32, height=32,
                              border_radius=16, alignment=ft.Alignment(0, 0),
-                             tooltip="Why this complexity?", visible=False)
+                             tooltip="About this algorithm", visible=False)
   hand_cursor(info_button)
-  state = {"keys": None, "values": {}}
+  state = {"keys": None, "values": {}, "card": None}
 
-  def note_visible(on):
-    note.visible = on
-    info_icon.color = PRESSED_TEXT if on else TEXT_MUTED
+  def open_card(e):
+    page = getattr(e, "page", None) or getattr(e.control, "page", None)
+    if state["card"] and page is not None:
+      open_about_card(page, *state["card"])
 
-  def toggle_note(e):
-    note_visible(not note.visible and bool(note_text.value))
-    _safe_update(bar)
-
-  info_button.on_click = toggle_note
+  info_button.on_click = open_card
 
   def set_counts(counts):
     keys = tuple(counts)
@@ -1232,7 +1336,7 @@ def make_info_bar(handles):
         state["values"][name].value = str(counts[name])
     bar.visible = True
 
-  def set_complexity(rows, note=None, active=None):
+  def set_complexity(rows, note=None, active=None, about=None):
     chips = [ft.Text("Complexity", size=12, weight=ft.FontWeight.BOLD,
                      color=TEXT_MUTED)]
     for label, value in rows:
@@ -1241,20 +1345,22 @@ def make_info_bar(handles):
       if active is not None and label != active:
         chip.opacity = 0.7
       chips.append(chip)
-    note_text.value = note or ""
-    info_button.visible = bool(note)
-    if not note:
-      note_visible(False)
+    about = dict(about or {})
+    state["card"] = ((about, list(rows), note, active)
+                     if (about or note) else None)
+    info_button.visible = state["card"] is not None
+    if about.get("title"):
+      info_button.tooltip = f"About {about['title']}"
     complexity.controls = chips + [info_button]
     bar.visible = True
 
   handles["set_counts"] = set_counts
   handles["set_complexity"] = set_complexity
+  handles["about_card"] = lambda: state["card"]   # for the tests
   bar = ft.Column(
       [ft.Row([counters, complexity], wrap=True, spacing=16, run_spacing=8,
               alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-              vertical_alignment=ft.CrossAxisAlignment.CENTER),
-       note],
+              vertical_alignment=ft.CrossAxisAlignment.CENTER)],
       spacing=8,
       visible=False,
   )
@@ -1377,9 +1483,26 @@ def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
     if isinstance(field, ft.TextField):
       field.content_padding = ft.Padding.symmetric(horizontal=12, vertical=7)
       field.text_size = 13
-  handles["speed_slider"].width = DOCK_SLIDER_WIDTH
-  right_items = [pb["back"], pb["step"], _rule(),
-                 ft.Text("Speed", size=12, color=TEXT_MUTED),
+  speed_slider = handles["speed_slider"]
+  speed_slider.width = DOCK_SLIDER_WIDTH
+  # "Speed 1×", kept in step with the slider (also when main.py restores
+  # the saved speed: it calls handles["speed_changed"]).
+  speed_label = ft.Text("", size=12, color=TEXT_MUTED, no_wrap=True,
+                        width=66)
+
+  def show_speed(e=None):
+    text = speed_text(speed_multiplier(handles))
+    speed_label.value = f"Speed {text}"
+    # the bubble above the thumb while dragging, like the other dock
+    # sliders, but showing the speed ("1.5×") instead of the position
+    speed_slider.label = text
+    _safe_update(speed_label)
+    _safe_update(speed_slider)
+
+  speed_slider.on_change = show_speed
+  handles["speed_changed"] = show_speed
+  show_speed()
+  right_items = [pb["back"], pb["step"], _rule(), speed_label,
                  handles["speed_box"]]
   for label, box in sliders:
     # Every dock slider shows its value in a bubble while dragged, like
@@ -1387,7 +1510,10 @@ def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
     slider = box.content
     if getattr(slider, "label", None) is None:
       slider.label = "{value}"
-    right_items += [ft.Text(label, size=12, color=TEXT_MUTED), box]
+    text = ft.Text(label, size=12, color=TEXT_MUTED)
+    # (a page can hide a slider with its label, e.g. Queues' Capacity)
+    handles.setdefault("slider_labels", {})[label] = text
+    right_items += [text, box]
 
   def pill(items):
     box = ft.Container(
@@ -1416,4 +1542,7 @@ def dock_page(handles, *, title, legend, code_box, splitter, lang_row,
   # ---- top bar part: the algorithm switcher
   if "algo_row" in handles:
     handles["dock_center"] = segmented(handles["algo_row"])
-  return ft.Column([stage, dock], spacing=20, expand=True)
+  # STRETCH: the dock spans the page's full width, so its row can center
+  # the controls under the stage on every page (and at every window size).
+  return ft.Column([stage, dock], spacing=20, expand=True,
+                   horizontal_alignment=ft.CrossAxisAlignment.STRETCH)

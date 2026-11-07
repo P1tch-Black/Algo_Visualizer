@@ -3,26 +3,26 @@ import ctypes
 import json
 import os
 import sys
-import threading
 import time
 from ctypes import wintypes
 
 import flet as ft
 
+import about_page
 from about_page import build_about, build_help_overlay
 from home_page import build_home
 from topics import TOPICS
 import neo_ui
+import palette
 from theme import apply_theme, match_theme
+from tour import build_tour
+import splash as splash_look
 from splash import Splash, SPLASH_H, SPLASH_SHAPE, SPLASH_W
 from neo_ui import (
     BASE,
-    DIVIDER,
     _is_hover,
     TEXT_PRIMARY,
-    ACCENT,
     neo_card,
-    neo_icon_button,
     neo_nav_item,
     raised_shadow,
     set_nav_active,
@@ -59,7 +59,6 @@ LOGO_FILE_DARK = "Logo2.png"
 # Sidebar animation settings
 # ---------------------------------------------------------
 SLIDE_MS = 500        # main panel sliding right to make room (slow = bigger)
-SPROUT_MS = 150       # (old) sidebar rising out of the background
 DROP_MS = 380         # the maroon sidebar sliding out from behind the logo
 SIDEBAR_WIDTH = 250   # width of the full sidebar card (icons + labels)
 RAIL_WIDTH = 76       # width of the icons-only maroon rail
@@ -74,6 +73,18 @@ LOGO_SHADOW_ON_RAIL = "#59000000"  # 35% black: the logo's shadow over the red r
 # The pill's left edge, chosen so its logo sits centered over the rail.
 PILL_LEFT = RAIL_WIDTH / 2 - (PILL_INSET + PILL_LOGO / 2)
 SIDEBAR_GAP = 20      # gap between the sidebar and the main panel
+
+# Window size. The app opens at SCREEN_SHARE of the free screen area, so it
+# uses a big screen well: never smaller than APP_SIZE nor bigger than
+# MAX_APP_SIZE, and always fitting the screen (e.g. a 1366 x 768 laptop, or
+# 125% display scaling), so the playback dock is never off-screen. It can't
+# be resized below MIN_SIZE (the smallest size the page layouts handle
+# well), unless the screen itself is smaller than that.
+APP_SIZE = (1150, 750)
+MAX_APP_SIZE = (1680, 1050)
+SCREEN_SHARE = 0.82
+MIN_SIZE = (1150, 680)
+WINDOW_FRAME = (16, 40)   # room for the title bar and the window border
 
 # Page transition: the old page fades out, the new one fades in while
 # sliding up a little. Set PAGE_FADE_OUT_MS to 0 to switch instantly.
@@ -140,20 +151,6 @@ if sys.platform == "win32":
     pass
 
 
-def flat_shadow():
-  """Shadows that sit flat on the background (invisible). Animating from
-  this to raised_shadow() makes a card look like it rises out of the page."""
-  return [
-      ft.BoxShadow(
-          blur_radius=0,
-          spread_radius=0,
-          color=neo_ui.BASE,  # follows the current theme
-          offset=ft.Offset(0, 0),
-      )
-      for _ in range(2)
-  ]
-
-
 # ---------------------------------------------------------
 # Window helpers: icon + centering
 # ---------------------------------------------------------
@@ -185,9 +182,9 @@ def set_window_icon(hwnd):
     pass
 
 # Title bar colors (Windows 11 only; Windows 10 ignores these safely)
-TITLE_BAR_COLOR = "#EFE9E0"   # bar background (same as the page)
-TITLE_BAR_TEXT = "#3A3430"    # title text
-TITLE_BAR_BORDER = "#DED4C6"  # thin window outline
+TITLE_BAR_COLOR = palette.LIGHT["BASE"]        # bar background (the page)
+TITLE_BAR_TEXT = palette.LIGHT["TEXT_PRIMARY"]  # title text
+TITLE_BAR_BORDER = palette.LIGHT["DIVIDER"]     # thin window outline
 TITLE_BAR_DARK = False        # True if the bar is dark (makes the buttons white)
 
 # For a maroon bar instead, use:
@@ -223,7 +220,8 @@ def style_title_bar(hwnd):
 
 # Title bar colors for each theme (the light ones are the values set above).
 _LIGHT_BAR = (TITLE_BAR_COLOR, TITLE_BAR_TEXT, TITLE_BAR_BORDER, TITLE_BAR_DARK)
-_DARK_BAR = ("#1F1D1B", "#EDE6DC", "#1F1D1B", True)
+_DARK_BAR = (palette.DARK["BASE"], palette.DARK["TEXT_PRIMARY"],
+             palette.DARK["BASE"], True)
 
 
 def set_title_bar_theme(dark):
@@ -242,9 +240,11 @@ def set_title_bar_theme(dark):
     pass
 
 
-def get_centered_position(width: int, height: int):
+def _work_area():
+  """The screen area free of the taskbar, in logical pixels, as
+  (left, top, width, height), or None if it can't be read."""
   if sys.platform != "win32":
-    return None, None
+    return None
   try:
     user32 = ctypes.windll.user32
     work = wintypes.RECT()
@@ -253,13 +253,43 @@ def get_centered_position(width: int, height: int):
       scale = user32.GetDpiForSystem() / 96.0
     except Exception:
       scale = 1.0
-    area_w = (work.right - work.left) / scale
-    area_h = (work.bottom - work.top) / scale
-    left = work.left / scale + (area_w - width) / 2
-    top = work.top / scale + (area_h - height) / 2
-    return max(int(left), 0), max(int(top), 0)
+    return (work.left / scale, work.top / scale,
+            (work.right - work.left) / scale,
+            (work.bottom - work.top) / scale)
   except Exception:
+    return None
+
+
+def fit_to_screen(width, height):
+  """(width, height) shrunk, if needed, to fit the free screen area (the
+  title bar and window frame need about WINDOW_FRAME more pixels)."""
+  area = _work_area()
+  if area is None:
+    return width, height
+  _, _, area_w, area_h = area
+  return (int(min(width, area_w - WINDOW_FRAME[0])),
+          int(min(height, area_h - WINDOW_FRAME[1])))
+
+
+def launch_size():
+  """The size the app window opens at (see SCREEN_SHARE)."""
+  area = _work_area()
+  if area is None:
+    return APP_SIZE
+  _, _, area_w, area_h = area
+  width = max(APP_SIZE[0], min(MAX_APP_SIZE[0], area_w * SCREEN_SHARE))
+  height = max(APP_SIZE[1], min(MAX_APP_SIZE[1], area_h * SCREEN_SHARE))
+  return fit_to_screen(width, height)
+
+
+def get_centered_position(width: int, height: int):
+  area = _work_area()
+  if area is None:
     return None, None
+  area_left, area_top, area_w, area_h = area
+  left = area_left + (area_w - width) / 2
+  top = area_top + (area_h - height) / 2
+  return max(int(left), 0), max(int(top), 0)
 
 
 # ---------------------------------------------------------
@@ -400,15 +430,17 @@ async def main(page: ft.Page):
   except Exception:
     pass  # older Flet without slider themes: keep the default bubble
 
-  w_width = 1150
-  w_height = 750
   # The window opens as the small splash and grows to w_width x w_height
-  # when loading is done (open_main_window, near the end).
+  # when loading is done (open_main_window, near the end). Both sizes are
+  # kept within the screen, so nothing (like the playback dock) is cut off.
+  w_width, w_height = launch_size()
+  min_width, min_height = (min(MIN_SIZE[0], w_width),
+                           min(MIN_SIZE[1], w_height))
   page.window.width = SPLASH_W
   page.window.height = SPLASH_H
   page.window.resizable = True
-  # While the splash shows the minimum is small; open_main_window sets it
-  # back to the launch size, so the layout never gets squeezed.
+  # While the splash shows the minimum is small; open_main_window raises it
+  # to min_width x min_height, so the layout never gets squeezed.
   page.window.min_width = 300
   page.window.min_height = 200
 
@@ -426,7 +458,8 @@ async def main(page: ft.Page):
   # Splash / loading screen. main() is async on purpose: the awaits below
   # let the window draw between loading stages (a plain function would keep
   # the window frozen until everything is built, so the bar would jump).
-  splash = Splash(page, logo=find_logo_file())
+  splash = Splash(page, logo=find_logo_file(),
+                  topics=[(t.NAME, t.ICON) for t in TOPICS])
   splash.show()
   window = {"hwnd": 0}
   # Find the window (in a helper thread, so drawing isn't blocked), shape it
@@ -467,8 +500,11 @@ async def main(page: ft.Page):
     slider = h.get("speed_slider")
     if slider is not None:
       speed = saved.get("speed")
-      if isinstance(speed, (int, float)) and 1 <= speed <= 10:
+      if (isinstance(speed, (int, float))
+          and slider.min <= speed <= slider.max):
         slider.value = speed
+        if h.get("speed_changed"):
+          h["speed_changed"]()   # the dock's "Speed 2×" label
 
       def on_speed_done(e, s=slider):
         page_settings(view_name)["speed"] = s.value
@@ -605,16 +641,12 @@ async def main(page: ft.Page):
   # ======================================================================
   HOME_LIKE = ("Home", "About")
 
-  # Two copies of the logo: the rail's top tile and the pill's circle.
+  # The logo in the pill's circle (it crowns the rail on every page).
   logo_file = find_logo_file()
-
-  def make_logo(size):
-    if logo_file:
-      return ft.Image(src=logo_file, width=size, height=size)
-    return ft.Icon(ft.Icons.MENU_ROUNDED, color="#801414", size=size * 0.6)
-
-  rail_logo = make_logo(40)
-  pill_logo = make_logo(28)
+  if logo_file:
+    pill_logo = ft.Image(src=logo_file, width=28, height=28)
+  else:
+    pill_logo = ft.Icon(ft.Icons.MENU_ROUNDED, color=neo_ui.MAROON, size=17)
 
   async def logo_click(e):
     await on_logo_click(e)
@@ -624,19 +656,6 @@ async def main(page: ft.Page):
 
   async def name_hover(e):
     await on_name_hover(e)
-
-  # The rail's top tile: a cream square holding the logo.
-  logo_tile = ft.Container(
-      content=rail_logo,
-      width=50,
-      height=50,
-      border_radius=14,
-      bgcolor=neo_ui.RAIL_ACTIVE_BG,
-      alignment=ft.Alignment(0, 0),
-      tooltip="Show / hide labels",
-      on_click=logo_click,
-  )
-  neo_ui.hand_cursor(logo_tile)
 
   nav_col = ft.Column(
       [],   # the round logo (the pill's) crowns the rail on every page
@@ -694,6 +713,7 @@ async def main(page: ft.Page):
       content=nav_col,
       padding=ft.Padding.symmetric(vertical=13, horizontal=13),
       expand=True,
+      left=0, top=0, right=0, bottom=0,   # fills the rail (it is in a Stack)
       opacity=1,
       animate_opacity=ft.Animation(DROP_MS, ft.AnimationCurve.EASE_IN),
   )
@@ -702,8 +722,22 @@ async def main(page: ft.Page):
   # On topic pages it closes into a circle hidden exactly behind the pill's
   # logo, and opens by growing out of that circle (size, position and
   # corners all animate together), so it comes out of the logo's border.
+  # "AlgoLens" beside the logo, like on the splash screen (cream "Algo",
+  # gold "Lens"). It shows with the labels, when the sidebar is fully open.
+  brand_letters = dict(size=22, weight=ft.FontWeight.BOLD,
+                       font_family=splash_look.FONT, no_wrap=True)
+  rail_brand = ft.Container(
+      content=ft.Row([ft.Text("Algo", color=splash_look.CREAM,
+                              **brand_letters),
+                      ft.Text("Lens", color=splash_look.GOLD,
+                              **brand_letters)],
+                     spacing=0, tight=True),
+      left=RAIL_WIDTH / 2 + PILL_LOGO / 2 + 14, top=PILL_TOP,
+      height=PILL_HEIGHT, alignment=ft.Alignment(-1, 0),
+      visible=False, opacity=0,
+      animate_opacity=ft.Animation(180, ft.AnimationCurve.EASE_OUT))
   rail_holder = ft.Container(
-      content=rail_card,
+      content=ft.Stack([rail_card, rail_brand], expand=True),
       left=0, top=0, bottom=0,
       width=RAIL_WIDTH,
       bgcolor=neo_ui.RAIL_COLOR,
@@ -897,7 +931,7 @@ async def main(page: ft.Page):
     await asyncio.sleep(seconds)
 
   def faders():
-    return [rail_label(item) for item in rail_items.values()]
+    return [rail_label(item) for item in rail_items.values()] + [rail_brand]
 
   async def show_labels():
     for nav_item in rail_items.values():
@@ -1027,7 +1061,6 @@ async def main(page: ft.Page):
     # sunken stage and floating dock are the surfaces.
     main_panel.padding = 25 if home else 0
     main_panel.shadow = raised_shadow(6, 12) if home else None
-    logo_tile.visible = False  # the old square tile; the round logo replaces it
     tuck_pill(home)    # Home: just the logo; topics: the name slides out
     pill_glow(False)   # over the rail (or while it shrinks into the logo)
     # Set the new level BEFORE sizing the rail: a rail that was open with
@@ -1170,7 +1203,8 @@ async def main(page: ft.Page):
   )
 
   # ------------------------------------------------------------- pages
-  hooks = {"help": lambda: None}   # filled in once the help card exists
+  # filled in once the help card and the tour exist
+  hooks = {"help": lambda: None, "tour": lambda: None}
 
   def recent_topic():
     """(topic, "Bubble · Python") for Home's Continue card, or None."""
@@ -1191,7 +1225,20 @@ async def main(page: ft.Page):
       VIEW_CONFIG, set_view,
       on_help=lambda: hooks["help"](),
       get_recent=recent_topic,
+      on_tour=lambda: hooks["tour"](),
   )
+  # Home's layout follows the window width: start with the width the window
+  # will open at (it is still splash-sized now), then follow every resize.
+  # (Set before the topics are built: the Queues page adds its own resize
+  # handler after this one.)
+  fit_home = views["Home"].data["fit"]
+  fit_home(w_width - WINDOW_FRAME[0])
+
+  def on_resize(e):
+    if current["shown"] and fit_home(page.width) and current["view"] == "Home":
+      page.update()
+
+  page.on_resize = on_resize
   views["About"] = build_about()
   if PRELOAD_TOPICS:
     count = len(topics_by_name)
@@ -1216,15 +1263,14 @@ async def main(page: ft.Page):
     apply_theme(
         "dark" if dark else "light",
         page,
-        [root, help_overlay] + list(views.values()) + top_bar_parts(),
+        [root, help_overlay, tour_overlay] + list(views.values())
+        + top_bar_parts(),
     )
     set_title_bar_theme(dark)
     settings["dark"] = dark
     save_settings(settings)
-    if LOGO_FILE_DARK and logo_file:
-      for img in (rail_logo, pill_logo):
-        if isinstance(img, ft.Image):
-          img.src = LOGO_FILE_DARK if dark else logo_file
+    if LOGO_FILE_DARK and logo_file and isinstance(pill_logo, ft.Image):
+      pill_logo.src = LOGO_FILE_DARK if dark else logo_file
       page.update()
 
   def set_dark_mode(dark):
@@ -1248,6 +1294,22 @@ async def main(page: ft.Page):
   hooks["help"] = lambda: page.run_task(show_help)  # Home's Shortcuts button
   neo_ui.HELP["open"] = hooks["help"]                # the topics' "?" buttons
 
+  # The first-run tour (tour.py): it opens by itself once, after the splash,
+  # and again from Help or Home's "Take the tour".
+  def tour_done():
+    if not settings.get("tour_done"):
+      settings["tour_done"] = True
+      save_settings(settings)
+
+  tour_overlay, show_tour, hide_tour, tour_open, tour_key = build_tour(
+      on_done=tour_done,
+      start_topic=lambda: set_view(TOPICS[0].NAME),
+      topics=[(t.NAME, t.ICON) for t in TOPICS],
+      first_topic=TOPICS[0].NAME, logo=find_logo_file())
+  tour_overlay.data["attach"](page)
+  hooks["tour"] = lambda: page.run_task(show_tour)
+  about_page.set_tour_hook(hooks["tour"])            # Help's "Take the tour"
+
   # The page: [spacer | pill bar over the main panel], with the rail floating
   # on top at the left.
   base = ft.Column(
@@ -1270,6 +1332,7 @@ async def main(page: ft.Page):
     root.visible = False   # the window is see-through: show it at handoff
   await splash.step(0.94, "Almost ready...")
   page.overlay.append(help_overlay)
+  page.overlay.append(tour_overlay)
   page.add(root)
   current["shown"] = True
   neo_ui.start_marquees(page)   # long placeholders slide to show their end
@@ -1299,8 +1362,8 @@ async def main(page: ft.Page):
         set_dark_mode(True)           # recolors the page for dark mode too
     else:
       restore_from_splash(hwnd)
-    page.window.min_width = w_width
-    page.window.min_height = w_height
+    page.window.min_width = min_width
+    page.window.min_height = min_height
     page.window.width = w_width
     page.window.height = w_height
     big_left, big_top = get_centered_position(w_width, w_height)
@@ -1310,6 +1373,9 @@ async def main(page: ft.Page):
     page.update()
     await asyncio.sleep(0.4)   # let the new size and the page settle
     show_window(hwnd)
+    if not settings.get("tour_done"):   # the very first start: the tour
+      await asyncio.sleep(0.6)
+      await show_tour()
 
   page.run_task(splash.finish, open_main_window)
 
@@ -1321,6 +1387,13 @@ async def main(page: ft.Page):
   async def on_key(e):
     key = getattr(e, "key", "") or ""
     name = "space" if key == " " else key.replace(" ", "").lower()
+    if tour_open():   # the tour takes the keys (← → Enter Esc)
+      await tour_key(name)
+      return
+    if neo_ui.about_card_open():   # the (i) "About this algorithm" card
+      if name == "escape":
+        neo_ui.close_about_card()
+      return  # the page behind the card ignores keys
     if help_open():
       if name in ("escape", "f1", "?") or (name == "/" and getattr(e, "shift", False)):
         await hide_help()

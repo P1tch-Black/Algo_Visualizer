@@ -6,6 +6,18 @@ AlgoLens lets you watch algorithms run one step at a time. Each step is drawn on
 
 ---
 
+## 📥 Download
+
+**[Download the latest version](https://github.com/P1tch-Black/Algo_Visualizer/releases/latest)** for Windows 10 / 11 (64-bit).
+
+1. On the release page, under **Assets**, download **`AlgoLens-Setup-<version>.exe`**.
+2. Run it and follow the steps. AlgoLens gets a Start Menu shortcut (and a desktop icon if you want one).
+3. To remove it later: **Settings → Apps → AlgoLens → Uninstall**.
+
+No Python or other software is needed. The installer isn't digitally signed, so Windows may show *"Windows protected your PC"* the first time: click **More info → Run anyway**.
+
+To run AlgoLens from the source code instead (any OS), see [Getting Started](#-getting-started).
+
 ## ✨ Features
 
 - **Animated splash screen:** the logo spins in, the ribbon unfolds and the name types itself in, while a glowing progress bar and the topic chips show each topic loading (plus a tip and a live mini bubble sort).
@@ -49,6 +61,8 @@ On the topic pages (ignored while typing in a text box, except the code zoom key
 
 ## 🚀 Getting Started
 
+These steps run AlgoLens from the source code, for development. To just use the app on Windows, see [Download](#-download).
+
 ### Requirements
 - Python 3.10 or newer
 - Flet
@@ -74,6 +88,7 @@ Algo_Visualizer/
 ├── neo_ui.py            # Neomorphic UI components (cards, buttons, sliders…)
 ├── palette.py           # Every shared color: the light and dark themes
 ├── theme.py             # Switches the whole app between light and dark
+├── installer.iss        # Inno Setup script for the Windows installer
 ├── Images/              # Logo, app icon and splash picture
 │   └── about/           # Team photo and member photos
 ├── docs/                # Research paper and project documentation
@@ -81,6 +96,7 @@ Algo_Visualizer/
 └── topics/
     ├── __init__.py      # List of topics shown in the sidebar
     ├── code_panel.py    # Shared live code panel
+    ├── arrays.py        + arrays_logic.py
     ├── sorting.py       + sorting_logic.py
     ├── linked_list.py   + linked_list_logic.py
     ├── stacks.py        + stacks_logic.py
@@ -112,6 +128,33 @@ They take a few seconds and open no window. They check that:
 - switching to dark mode and back restores every color.
 
 Run them before you push a change.
+
+## 📦 Building the Windows installer
+
+For team members making a new release. Do this on Windows, from the project folder, on the latest `main`.
+
+**1. One-time setup.** Install [Inno Setup 7](https://jrsoftware.org/isdl.php) and Python 3.13 (`py install 3.13`), then make a separate packaging environment:
+
+```powershell
+py -3.13 -m venv .venv-build
+.venv-build\Scripts\python -m pip install "flet[all]==1.0.4" pyinstaller
+```
+
+Use the same Flet version as the project. Python 3.13 is used because some packaging tools don't have ready-made builds for newer Python versions yet.
+
+**2. Package the app** (change the two version numbers):
+
+```powershell
+.venv-build\Scripts\flet pack main.py --onedir --name AlgoLens --icon Images\app_icon2.ico --add-data "Images;Images" --product-name "AlgoLens" --product-version "1.0.1" --file-version "1.0.1.0" --file-description "AlgoLens - Data Structures & Algorithms Visualizer" --company-name "The AlgoLens Team" --copyright "Copyright (c) 2026 The AlgoLens Team" -y
+```
+
+This makes `dist\AlgoLens\AlgoLens.exe`. Run it and check the splash, the About photos and dark mode before going on.
+
+**3. Build the installer.** Set `AppVersion` at the top of `installer.iss` to the same version, open the file in Inno Setup 7 and choose **Compile** (`Ctrl` + `F9`). The installer appears as `installer\AlgoLens-Setup-<version>.exe`.
+
+**4. Release it.** Tag the version (`git tag -a v1.0.1 -m "AlgoLens v1.0.1"` and `git push origin v1.0.1`), then on GitHub draft a new release from that tag, click **Generate release notes**, attach the installer and publish.
+
+The `build/`, `dist/`, `installer/` and `.venv-build/` folders are ignored by git.
 
 ## 📄 Documentation
 

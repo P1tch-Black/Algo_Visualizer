@@ -1,6 +1,6 @@
-"""The live code box with a draggable divider, for topic pages.
+"""The live code box with a draggable divider, used by every topic page.
 
-Works like the one on the Sorting page:
+How it works:
   * one row per code line, each with a fixed height, so the box can scroll
     to a line by position (controls with a `key` get frozen in newer Flet,
     so keys are never used here)
@@ -17,23 +17,14 @@ Usage:
     code.highlight_lines([5, 9])      # any set of lines
 """
 
-import asyncio
-
 import flet as ft
 
 import neo_ui
-from neo_ui import neo_inset
+from neo_ui import _safe_update, neo_inset
 
 CODE_FONT = "Consolas"
 ROW_HEIGHT = 22      # fixed height of each code line (used for scrolling)
 SCROLL_FROM = 16     # only scroll listings longer than this many lines
-
-
-def _safe_update(control):
-  try:
-    control.update()
-  except Exception:
-    pass  # the control isn't on the page yet
 
 
 def _on_page(control):
@@ -45,18 +36,8 @@ def _on_page(control):
     return False
 
 
-async def _quietly(coro):
-  """Run a background Flet call and ignore its errors (e.g. the user
-  switched to another page before the scroll finished)."""
-  try:
-    await coro
-  except Exception:
-    pass
-
-
 def _highlight_color():
-  # theme.py swaps this when the theme changes
-  return getattr(neo_ui, "HIGHLIGHT", "#EBD6CF")
+  return neo_ui.HIGHLIGHT   # theme.py swaps it when the theme changes
 
 
 class CodePanel:
@@ -184,14 +165,11 @@ class CodePanel:
       return
     offset = max(0, (number - 3) * self._row_height())
     try:
-      result = self.lines.scroll_to(offset=offset, duration=150)
+      # (async in newer Flet: scheduled, and its errors ignored, e.g. when
+      # the user switches pages before the scroll finishes)
+      neo_ui._run_quietly(self.lines.scroll_to(offset=offset, duration=150))
     except Exception:
       return
-    if asyncio.iscoroutine(result):  # newer Flet versions make this async
-      try:
-        asyncio.get_running_loop().create_task(_quietly(result))
-      except RuntimeError:
-        result.close()
 
   # -------------------------------------------------------------- divider
   def follow(self, *cells):

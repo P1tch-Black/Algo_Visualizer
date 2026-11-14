@@ -9,11 +9,12 @@ Handles available inside each topic's connect(page, handles):
     handles["buttons"]        dict: action label -> button (set .on_click)
     handles["get_algorithm"]  function returning the selected algorithm name
     handles["playback"]       dict: "play", "pause", "step", "reset" buttons
-    handles["speed_slider"]   the speed slider (read .value, 1 to 10)
+    handles["speed_slider"]   the speed slider (positions 1 to 10; use
+                              neo_ui.step_delay(handles, seconds_at_1x))
 Not every page has every handle (for example, Stacks has no algorithm
 picker or playback bar).
 """
 
-from . import graphs, linked_list, queues, sorting, stacks, trees
+from . import arrays, graphs, linked_list, queues, sorting, stacks, trees
 
-TOPICS = [sorting, linked_list, stacks, queues, trees, graphs]
+TOPICS = [arrays, sorting, linked_list, stacks, queues, trees, graphs]

@@ -41,6 +41,7 @@ import unicodedata
 import flet as ft
 
 import neo_ui
+import palette
 from neo_ui import (DIVIDER, TEXT_MUTED, TEXT_PRIMARY, icon_well, neo_card,
                     neo_icon_button)
 
@@ -55,7 +56,7 @@ APP_ABOUT = (
 )
 COURSE = "DSA Final Project"
 
-# Shown in the Help card's "Disclaimer & privacy" tab (also opened from the
+# Shown in the Help card's "Disclaimer & Privacy" tab (also opened from the
 # About card). Keep it true to what the app does; update it if that changes.
 DISCLAIMER = [
     "AlgoLens is a student project made for learning, as the final project "
@@ -98,17 +99,23 @@ ADVISER_INFO = dict(
     short="",
     bio="",
     education=[
-        "BS Computer Engineering · UM Tagum College",
-        "BS Electronics and Communications Engineering · UM Tagum College",
+        "BS Computer Engineering",
+        "BS Electronics and Communications Engineering",
     ],
     teaches=[
+        "Computer Fundamentals and Programming",
+        "Object-Oriented Programming",
+        "Data Structures and Algorithms",
+        "Software Design",
         "Logic Circuits and Switching Theory",
+        "Digital Signal Processing",
         "Feedback and Control Systems",
         "Computer Architecture and Organization",
         "Microcontrollers / Microprocessors",
     ],
-    interests=["Software Design", "Circuit Design",
-               "Artificial Intelligence", "Machine Learning"],
+    interests=["Software Analysis and Design", "Circuit Analysis and Design",
+               "Embedded Systems", "Artificial Intelligence",
+               "Machine Learning"],
 )
 
 # The tags under the About text: (icon name, text)
@@ -122,16 +129,19 @@ FACTS = [
     ("PEOPLE_ALT_ROUNDED", "members"),   # the count is filled in below TEAM
 ]
 
-CARD_ICON_COLOR = "#801414"  # same as the Home cards (dark mode recolors it)
-MAROON = "#801414"           # the sidebar color (the same in both themes)
-ON_MAROON = "#FAF4EC"        # text on maroon
-MAROON_INK = "#811414"       # maroon text on cream; not #801414, so dark
-                             # mode keeps it maroon (cream stays cream)
+# Colors (palette.py explains which ones dark mode changes).
+CARD_ICON_COLOR = palette.LIGHT["CARD_ICON"]   # icons and red text: themed
+MAROON = palette.MAROON                # card backgrounds: same in both themes
+ON_MAROON = palette.CREAM_ON_MAROON    # text on maroon
+MAROON_INK = palette.MAROON_FIXED      # maroon text on cream, both themes
 SHADOW_ROOM = 22  # space around the cards so their shadows aren't cut off
 
 CARD_HEIGHT = 168       # height of a member card before it is enlarged
 PORTRAIT = (112, 136)   # member card photo (width, height)
-BIG_PORTRAIT = (240, 296)  # enlarged card photo
+BIG_PORTRAIT = (280, 360)  # enlarged card photo
+# Cut-out photos with wide empty margins look small in their box: these are
+# zoomed in on the enlarged card (from the top, so the head is never cut).
+BIG_ZOOM = {"adviser": 1.35}
 GRID_GAP = 20
 # Opening a member card: the card itself grows to the full row width (the
 # cards beside it squeeze away or are pushed out), then those cards slide
@@ -146,7 +156,7 @@ PANEL_CURVE = ft.AnimationCurve.EASE_IN_OUT_CUBIC
 DETAIL_GAP = 14      # space between two sections
 DETAIL_HEAD = 132    # badge, name, title and the gaps around them
 DETAIL_SLACK = 16
-OPEN_HEIGHT = 348    # the enlarged card's height (photo 296 + padding);
+OPEN_HEIGHT = 412    # the enlarged card's height (photo 360 + padding);
                      # raise it if a long bio gets cut off at the bottom
 # The window width minus everything beside the team cards (page padding,
 # the docked sidebar, the page card's padding and the shadow room). Used to
@@ -368,7 +378,7 @@ TEAM_PHOTO_FOCUS = -0.3
 
 
 def _photo(base, width, height, radius, initials=None, label=None,
-           initials_size=28, focus=-1):
+           initials_size=28, focus=-1, zoom=1):
   """The photo `base` from Images/about, or a soft placeholder showing the
   person's initials (or a camera icon and `label`)."""
   src = _photo_src(base)
@@ -377,6 +387,13 @@ def _photo(base, width, height, radius, initials=None, label=None,
   if src:
     neo_ui.make_inset(box)   # the backdrop a cut-out photo stands on
     box.clip_behavior = _clip()
+    if zoom != 1 and width and height:
+      # a picture scaled up from its top middle, cropped by the box
+      box.content = ft.Image(
+          src=src, fit=_cover_fit(), width=width, height=height,
+          scale=ft.Scale(zoom, alignment=ft.Alignment(0, -1)))
+      box.alignment = None
+      return box
     decoration = None
     try:
       # Fills the box and is cropped from the BOTTOM (aligned to the top),
@@ -452,18 +469,23 @@ def _about_card():
   )
 
 
-# build_help_overlay puts its "open the Disclaimer & privacy tab" function
+# build_help_overlay puts its "open the Disclaimer & Privacy tab" function
 # here (the About page is built first, so the link looks it up when clicked).
-_HOOKS = {"legal": None}
+_HOOKS = {"legal": None, "tour": None}
+
+
+def set_tour_hook(open_tour):
+  """main.py: what Help's "Take the tour" button opens."""
+  _HOOKS["tour"] = open_tour
 
 
 def _legal_link():
-  """A small text link that opens the Disclaimer & privacy tab."""
+  """A small text link that opens the Disclaimer & Privacy tab."""
   link = ft.Container(
       content=ft.Row(
           [ft.Icon(_icon("POLICY_ROUNDED", "INFO_OUTLINE"), size=16,
                    color=TEXT_MUTED),
-           ft.Text("Disclaimer & privacy", size=12.5, weight=ft.FontWeight.W_600,
+           ft.Text("Disclaimer & Privacy", size=12.5, weight=ft.FontWeight.W_600,
                    color=TEXT_MUTED)],
           spacing=6, tight=True),
       padding=ft.Padding.symmetric(vertical=4),
@@ -834,7 +856,7 @@ def _big_card(m, on_close):
       content=ft.Row(
           [_photo(m["photo"], *BIG_PORTRAIT, 22,
                   initials=_initials(m["name"]), label="Photo",
-                  initials_size=56),
+                  initials_size=56, zoom=BIG_ZOOM.get(m["photo"], 1)),
            text],
           spacing=28,
           vertical_alignment=ft.CrossAxisAlignment.START,
@@ -1337,7 +1359,7 @@ def _key_cap(text):
 def build_help_overlay():
   """Returns (overlay, show, hide, is_open). Add `overlay` to page.overlay;
   `await show()` / `await hide()` open or close it. The card has two tabs:
-  Help & shortcuts, and Disclaimer & privacy (`await show("legal")`)."""
+  Help & shortcuts, and Disclaimer & Privacy (`await show("legal")`)."""
   state = {"open": False}
 
   def shortcut_row(keys, action):
@@ -1367,8 +1389,22 @@ def build_help_overlay():
 
   close_btn = neo_icon_button(_icon("CLOSE_ROUNDED"), "Close  (Esc)", size=36)
 
+  async def on_tour(e):
+    await hide()
+    if _HOOKS["tour"]:
+      _HOOKS["tour"]()
+
+  tour_btn = neo_ui.neo_button("Take the tour", _icon("EXPLORE_ROUNDED"),
+                               on_click=on_tour,
+                               tooltip="A one-minute walkthrough of AlgoLens")
+
   help_body = ft.Column(
       [
+          ft.Row([ft.Text("New here? A one-minute walkthrough shows you "
+                          "around.", size=13, color=TEXT_PRIMARY,
+                          expand=True), tour_btn],
+                 vertical_alignment=ft.CrossAxisAlignment.CENTER),
+          ft.Divider(height=8, color=DIVIDER),
           section("KEYBOARD  (on the topic pages; not while typing)"),
           ft.Column([shortcut_row(k, a) for k, a in SHORTCUTS],
                     spacing=8, tight=True),
@@ -1397,13 +1433,13 @@ def build_help_overlay():
   title = ft.Text("Help & shortcuts", size=20, weight=ft.FontWeight.BOLD,
                   color=TEXT_PRIMARY)
   TABS = {"Help": ("help", "Help & shortcuts"),
-          "Disclaimer & privacy": ("legal", "Disclaimer & privacy")}
+          "Disclaimer & Privacy": ("legal", "Disclaimer & Privacy")}
 
   def show_tab(name):
-    key = "legal" if name in ("legal", "Disclaimer & privacy") else "help"
+    key = "legal" if name in ("legal", "Disclaimer & Privacy") else "help"
     help_body.visible = key == "help"
     legal_body.visible = key == "legal"
-    title.value = TABS["Disclaimer & privacy" if key == "legal" else "Help"][1]
+    title.value = TABS["Disclaimer & Privacy" if key == "legal" else "Help"][1]
 
   tab_row, _get_tab = neo_ui.neo_chip_group(
       list(TABS), "Help", lambda name: (show_tab(name), safe_update()))
@@ -1417,7 +1453,7 @@ def build_help_overlay():
         return
 
   card = neo_card(
-      ft.Column(
+      neo_ui.with_close_button(ft.Column(   # (the button isn't clipped)
           [
               ft.Row(
                   [
@@ -1431,7 +1467,7 @@ def build_help_overlay():
                           tight=True,
                           expand=True,
                       ),
-                      close_btn,
+                      ft.Container(width=neo_ui.CLOSE_ROOM),
                   ],
                   vertical_alignment=ft.CrossAxisAlignment.START,
               ),
@@ -1443,12 +1479,13 @@ def build_help_overlay():
           spacing=12,
           tight=True,
           scroll=ft.ScrollMode.AUTO,
-      ),
+      ), close_btn),
       padding=26,
       radius=22,
       width=560,
   )
   card.on_click = lambda e: None  # clicks on the card don't close it
+  card.shadow = neo_ui.floating_shadow()   # no glowing rim on the dim page
 
   overlay = ft.Container(
       content=card,
@@ -1468,7 +1505,7 @@ def build_help_overlay():
       pass
 
   async def show(tab="help"):
-    select_tab("Disclaimer & privacy" if tab == "legal" else "Help")
+    select_tab("Disclaimer & Privacy" if tab == "legal" else "Help")
     if state["open"]:
       safe_update()
       return

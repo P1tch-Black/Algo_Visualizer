@@ -17,9 +17,12 @@ import time
 import flet as ft
 
 import neo_ui
-from neo_ui import STATE_COLORS, build_view, neo_chip_group, neo_inset, neo_slider
+import palette
+from neo_ui import STATE_COLORS, build_view, neo_chip_group, neo_slider
 
+from . import motion
 from . import sorting_logic as logic
+from .code_panel import CodePanel
 
 NAME = "Sorting"
 ICON = ft.Icons.SORT_ROUNDED
@@ -45,17 +48,34 @@ CODE_PANEL_WIDTH = 470      # starting width of the code box (drag to change)
 CODE_PANEL_MIN_WIDTH = 260  # narrowest the code box can be dragged
 CODE_PANEL_MAX_WIDTH = 900  # widest the code box can be dragged
 SPLITTER_WIDTH = 16         # the draggable gap between the bars and the code
-CODE_FONT = "Consolas"
-CODE_ROW_HEIGHT = 22   # fixed height of each code line (used for scrolling)
-CODE_SCROLL_FROM = 16  # only scroll listings longer than this many lines
 DEFAULT_SIZE = 25
 MAX_STEPS_PER_FRAME = 8     # most sorting steps drawn as one frame at top speed
+STEP_SECONDS = 0.09         # one step at 1x speed
 # Above this many bars, a number laid out sideways is wider than its bar, so
 # the digits are stacked top to bottom instead (185 -> 1 / 8 / 5).
 STACK_FROM = 30
 # Value text inside the bars. The bars are pastel in both themes, so the text
 # stays dark in both (this color isn't in the theme palette on purpose).
-BAR_LABEL_COLOR = "#2B2622"
+BAR_LABEL_COLOR = neo_ui.INK_ON_PASTEL
+
+# Under the bars: each bar's index, and the pointers of the step (i, j,
+# min_idx...) as a small arrow up to the bar with the name under it, in the
+# same purple as the other pages' pointers. Their names come from the code.
+POINTER_COLOR = palette.POINTER["light"]   # theme.py swaps it for dark
+# The row's height: three lines (index, arrow, name) of about 1.45x the
+# font size each, plus a little room, so even the biggest names fit.
+POINTER_LINES, POINTER_PAD = 3 * 1.45, 10
+
+# Moving bars: a swap or a shift slides the bars to their new places, a
+# value written from elsewhere (Merge Sort) drops in. The slide lasts a
+# bit longer than one step (SLIDE_STEPS steps), up to SLIDE_MS; at speeds
+# where that is under MIN_SLIDE_MS, bars just jump.
+SLIDE_STEPS, SLIDE_MS, MIN_SLIDE_MS = 1.6, 280, 60
+
+
+def _pointer_font(n):
+  """Pointer names are a little smaller than the bar numbers."""
+  return 15 if n <= 12 else 14 if n <= 20 else 13 if n <= 25 else 12
 
 
 def _label_size(n):
@@ -73,34 +93,47 @@ def _label_size(n):
   return 9
 
 
-# Radix Sort colors the digit of the current pass inside each number.
-DIGIT_COLOR = "#977474"
+# Radix Sort marks the digit of the current pass inside each number: that
+# digit is deep maroon, extra bold, a little bigger and underlined, and the
+# other digits fade to half strength. (The bars are pastel in both themes,
+# so these fixed colors read in light and dark mode.)
+DIGIT_COLOR = palette.MAROON_FIXED
+DIGIT_GROW = 1.2                 # the marked digit's size, times the label's
+OTHER_DIGITS = "#802B2622"       # INK_ON_PASTEL at 50%
 
 
 def _set_bar_label(label, value, place=None, stacked=False):
   """Write a bar's number. With `place` (1, 10, 100...), the digit in that
-  place is drawn in DIGIT_COLOR so you can see which digit is being sorted.
-  With `stacked`, the digits go top to bottom (for thin bars)."""
+  place is marked (see DIGIT_COLOR) so you can see which digit is being
+  sorted. A number too short to have that digit gets a marked leading 0
+  (9 in the tens pass shows as 09: it goes to bucket 0). With `stacked`,
+  the digits go top to bottom (for thin bars)."""
   if label is None:
     return
   digits = str(value)
   sep = "\n" if stacked else ""
-  pos = len(digits) - len(str(place)) if place else -1
-  if pos < 0:  # no digit in that place (or no place given): plain number
+  if not place or value is None or digits.startswith("-"):
     label.spans = None
     label.value = sep.join(digits)
     return
+  width = len(str(place))            # 10 -> the 2nd digit from the right
+  if len(digits) < width:
+    digits = digits.zfill(width)     # 9 -> "09" in the tens pass
+  pos = len(digits) - width
+  size = label.size or 14
   label.value = ""
   spans = []
   for k, ch in enumerate(digits):
     text = ch + (sep if k < len(digits) - 1 else "")
     if k == pos:
-      spans.append(ft.TextSpan(
-          text,
-          style=ft.TextStyle(color=DIGIT_COLOR, weight=ft.FontWeight.W_900),
-      ))
+      style = ft.TextStyle(
+          color=DIGIT_COLOR, weight=ft.FontWeight.W_900,
+          size=round(size * DIGIT_GROW, 1),
+          decoration=ft.TextDecoration.UNDERLINE,
+          decoration_color=DIGIT_COLOR, decoration_thickness=2.2)
     else:
-      spans.append(ft.TextSpan(text))
+      style = ft.TextStyle(color=OTHER_DIGITS)
+    spans.append(ft.TextSpan(text, style=style))
   label.spans = spans
 
 
@@ -126,39 +159,9 @@ def _corners(top):
     return 0  # older Flet: square corners, still one solid bar
 
 
-def _on_page(control):
-  """True if the control is currently shown. Newer Flet raises an error
-  (instead of returning None) when a control isn't on the page yet."""
-  try:
-    return control.page is not None
-  except Exception:
-    return False
-
-
-async def _quietly(coro):
-  """Run a background Flet call and ignore its errors (e.g. the user
-  switched to another page before the scroll finished)."""
-  try:
-    await coro
-  except Exception:
-    pass
-
-
-def _safe_update(control):
-  try:
-    control.update()
-  except Exception:
-    pass  # the control isn't on the page yet
-
-
 def _flex(amount):
   """Flex weight for a bar part. 0 is passed as False (not expanded)."""
   return amount if amount > 0 else False
-
-
-def _highlight_color():
-  # theme.py swaps this when the theme changes
-  return getattr(neo_ui, "HIGHLIGHT", "#EBD6CF")
 
 
 def build(page):
@@ -166,20 +169,21 @@ def build(page):
       arr=[], original=[],
       gen=None, running=False, token=0, done=False,
       pair=None, swap=False, sorted_from=None, sorted_to=None, marks={}, lift=None, extra=None,
-      step=None, line=None,
+      step=None,
       algo="Bubble", lang="Python", size=DEFAULT_SIZE,
       taken=0,       # steps shown so far in this run (for Step back)
+      pointers={},   # this step's pointers: {name: index}
+      moving=False,  # True while advance() draws a step: bars may slide
       counts={},     # live counters, e.g. {"Comparisons": 12, "Swaps": 5}
   )
   bars = dict(spacers=[], labels=[], rects=[], strips=[], gaps=[], shown=[],
-              colors=[],
+              colors=[], bodies=[], ptr_cells=[], ptr_names=[], spacing=3,
               top=1, lift=0, base=0, place=None, stacked=False,
               strip_h=0)
   # Extra panels for Counting Sort (count array + output array).
   extra_ui = dict(count_box=None, count_cells=[], output_box=None,
                   out_cols=[], out_shown=[], out_colors=[],
                   input_title=None, input_default="")
-  code_rows = []
   handles = {}
 
   # ------------------------------------------------------------ status text
@@ -191,62 +195,23 @@ def build(page):
     say(state.get("message") or "Sorting...")
 
   # -------------------------------------------------------------- live code
-  code_lines = ft.Column([], spacing=0, scroll=ft.ScrollMode.AUTO, expand=True)
+  # The shared code box (code_panel.py, like every other page): one row per
+  # line, the highlight, the code zoom and the draggable divider.
+  code = CodePanel(width=CODE_PANEL_WIDTH, min_width=CODE_PANEL_MIN_WIDTH,
+                   max_width=CODE_PANEL_MAX_WIDTH,
+                   splitter_width=SPLITTER_WIDTH)
 
   def algo_info():
     return logic.ALGORITHMS.get(st["algo"])
 
-  def make_code_row(number, text):
-    # [accent bar | line number | code]; the bar shows on the current line.
-    # Sizes follow the code zoom (the − / + buttons in the code header).
-    zoom = neo_ui.code_zoom()
-    return ft.Container(
-        content=ft.Row(
-            [
-                ft.VerticalDivider(width=3, thickness=3,
-                                  color=ft.Colors.TRANSPARENT),
-                ft.Text(
-                    str(number), width=round(26 * zoom),
-                    size=round(12 * zoom, 1),
-                    color=neo_ui.TEXT_MUTED, font_family=CODE_FONT,
-                    text_align=ft.TextAlign.RIGHT,
-                ),
-                ft.Text(
-                    text if text else " ", size=round(12.5 * zoom, 1),
-                    no_wrap=True,
-                    color=neo_ui.TEXT_PRIMARY, font_family=CODE_FONT,
-                ),
-            ],
-            spacing=10,
-        ),
-        padding=ft.Padding.only(left=0, right=6, top=2, bottom=2),
-        border_radius=6,
-        height=round(CODE_ROW_HEIGHT * zoom),
-        alignment=ft.Alignment(-1, 0),
-    )
-
   def render_code():
     info = algo_info()
     if info:
-      code, _ = info["code"][st["lang"]]
-      lines = code.split("\n")
+      text, _ = info["code"][st["lang"]]
     else:
-      lines = [
-          f"// Code for {st['algo']} sort",
-          "// isn't connected yet.",
-      ]
-    code_rows.clear()
-    code_rows.extend(make_code_row(i + 1, t) for i, t in enumerate(lines))
-    code_lines.controls = list(code_rows)
-    st["line"] = None
+      text = f"// Code for {st['algo']} sort\n// isn't connected yet."
+    code.set_code(text)
     set_step(st["step"])
-
-  def style_line(number, active):
-    row = code_rows[number - 1]
-    row.bgcolor = _highlight_color() if active else None
-    bar, _number, code_text = row.content.controls
-    code_text.color = neo_ui.PRESSED_TEXT if active else neo_ui.TEXT_PRIMARY
-    bar.color = neo_ui.PRESSED_TEXT if active else ft.Colors.TRANSPARENT
 
   def lines_for(step):
     """The code line(s) to highlight for a step, as a tuple of numbers.
@@ -269,60 +234,27 @@ def build(page):
       lines = range(first, last + 1)
     else:
       lines = (target,)
-    return tuple(n for n in lines if 1 <= n <= len(code_rows))
-
-  def scroll_to_line(number):
-    """Keep the highlighted line in view (long listings like Merge Sort).
-
-    Every code line has the same fixed height, so the scroll position can be
-    worked out from the line number: the active line sits a few lines below
-    the top of the box. Short listings fit in the box and never scroll."""
-    if len(code_rows) <= CODE_SCROLL_FROM or not _on_page(code_lines):
-      return
-    offset = max(0, (number - 5) * round(CODE_ROW_HEIGHT * neo_ui.code_zoom()))
-    try:
-      result = code_lines.scroll_to(offset=offset, duration=150)
-    except Exception:
-      return
-    if asyncio.iscoroutine(result):  # newer Flet versions make this async
-      try:
-        asyncio.get_running_loop().create_task(_quietly(result))
-      except RuntimeError:
-        result.close()
+    return tuple(n for n in lines if 1 <= n <= len(code.rows))
 
   def set_step(step):
-    """Highlight the line(s) of code for this logical step (None = none)."""
+    """Highlight the line(s) of code for this logical step (None = none).
+    The code box scrolls long listings (like Merge Sort) to the line."""
     st["step"] = step
     lines = lines_for(step)
-    old = st["line"] or ()
-    if lines == old:
-      return
-    for number in old:
-      style_line(number, False)
-    for number in lines:
-      style_line(number, True)
-    st["line"] = lines or None
     if lines:
-      scroll_to_line(lines[0])
+      code.highlight_lines(lines)
+    else:
+      code.clear()
 
   def on_language(name):
     st["lang"] = name
     render_code()
     page.update()
 
-  def on_zoom():
-    render_code()   # rebuilds the rows at the new size, keeps the line
-    _safe_update(code_lines)
-
-  neo_ui.on_code_zoom(on_zoom)
-
   lang_row, _get_language = neo_chip_group(
       logic.LANGUAGE_NAMES, selected=st["lang"], on_change=on_language
   )
   handles["lang_row"] = lang_row  # main.py remembers the language
-  # The recessed code box. Its height comes from the row it sits in, so it
-  # always matches the height of the bars canvas next to it.
-  code_box = neo_inset(code_lines, padding=12, width=CODE_PANEL_WIDTH)
 
   # ------------------------------------------------------------------- bars
   # Each bar is a column of three flexible parts, top to bottom:
@@ -375,12 +307,83 @@ def build(page):
       gap.content = None
     _set_bar_label(bars["labels"][i], value, bars["place"], bars["stacked"])
 
+  class _Cell:
+    """One bar's index and pointer names (under the bar)."""
+
+    def __init__(self, i, n):
+      font = _pointer_font(n)
+      self.arrow = ft.Text("\u25B2", size=font - 1, color=POINTER_COLOR,
+                           visible=False)
+      self.names = ft.Text("", size=font, weight=ft.FontWeight.BOLD,
+                           color=POINTER_COLOR, font_family="Consolas",
+                           no_wrap=True, text_align=ft.TextAlign.CENTER,
+                           overflow=ft.TextOverflow.VISIBLE)
+      self.container = ft.Container(
+          height=round(font * POINTER_LINES + POINTER_PAD),
+          padding=ft.Padding.only(top=3),
+          alignment=ft.Alignment(0, -1),
+          content=ft.Column(
+              [ft.Text(str(i), size=font - 1, color=neo_ui.TEXT_MUTED),
+               self.arrow, self.names],
+              spacing=0, tight=True,
+              horizontal_alignment=ft.CrossAxisAlignment.CENTER))
+
+  def show_pointers():
+    """Write each bar's pointer names ("i", "j", "i, j"...)."""
+    at = {}
+    for name, index in (st["pointers"] or {}).items():
+      at.setdefault(index, []).append(name)
+    for i, cell in enumerate(bars["ptr_cells"]):
+      names = ", ".join(at.get(i, []))
+      if names == bars["ptr_names"][i]:
+        continue
+      bars["ptr_names"][i] = names
+      cell.names.value = names
+      cell.arrow.visible = bool(names)
+
+  def slide_ms():
+    ms = min(SLIDE_MS, delay_seconds() * 1000 * SLIDE_STEPS)
+    return int(ms) if ms >= MIN_SLIDE_MS else 0
+
+  def bar_step():
+    """How far one bar is from the next, in bar widths (an offset of 1
+    moves a bar by its own width; bars also have a gap between them)."""
+    n = max(1, len(st["arr"]))
+    win_w = max(getattr(page, "width", None)
+                or getattr(page.window, "width", None) or 0, 1150)
+    code_w = code.box.width if isinstance(getattr(code.box, "width", None),
+                                          (int, float)) else CODE_PANEL_WIDTH
+    row_w = max(200, win_w - 100 - code_w - SPLITTER_WIDTH - 60)
+    gap = bars["spacing"]
+    width = max(1.0, (row_w - gap * (n - 1)) / n)
+    return 1 + gap / width
+
+  def animate_moves(old, new):
+    """Slide the bars that moved; drop in the ones written from elsewhere.
+    old / new: the (value, lifted) of each bar before and after the step."""
+    ms = slide_ms()
+    if not ms or uses_counting_view():
+      return
+    changed = [i for i in range(len(new)) if old[i] != new[i]]
+    if not changed or len(changed) > 6:   # (a step moves one or two bars)
+      return
+    free = set(changed)
+    unit = bar_step()
+    for c in changed:
+      sources = [x for x in free if x != c and old[x] == new[c]]
+      if sources:
+        src = min(sources, key=lambda x: abs(x - c))
+        free.discard(src)
+        motion.slide(page, bars["bodies"][c], (src - c) * unit, 0, ms=ms)
+      elif old[c][0] != new[c][0]:      # a new value: it drops in
+        motion.enter(page, bars["bodies"][c], 0, -0.12, ms=ms)
+
   def rebuild_bars():
     arr = st["arr"]
     n = len(arr)
     show_labels = n > 0
     for key in ("spacers", "labels", "rects", "strips", "gaps", "shown",
-                "colors"):
+                "colors", "bodies", "ptr_cells", "ptr_names"):
       bars[key] = []
     bars["stacked"] = n > STACK_FROM
     digits = max(len(str(v)) for v in arr) if arr else 1
@@ -418,12 +421,21 @@ def build(page):
           alignment=ft.Alignment(0, 0),
       )
       gap = ft.Container(alignment=ft.Alignment(0, 1))
-      columns.append(
-          ft.Column(
-              [spacer, rect, strip, gap], spacing=0, expand=True,
-              horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-          )
+      # the bar itself (it slides when it moves, see animate_moves) ...
+      body = ft.Column(
+          [spacer, rect, strip, gap], spacing=0, expand=True,
+          horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
       )
+      bars["bodies"].append(body)
+      if uses_counting_view():   # (its own panels show the indexes)
+        columns.append(body)
+      else:                      # ... and, under it, its index and pointers
+        cell = _Cell(i, n)
+        bars["ptr_cells"].append(cell)
+        bars["ptr_names"].append("")
+        columns.append(ft.Column(
+            [body, cell.container], spacing=0, expand=True,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH))
       bars["spacers"].append(spacer)
       bars["labels"].append(label)
       bars["rects"].append(rect)
@@ -433,13 +445,19 @@ def build(page):
       value, lifted = shown(i)
       bars["shown"].append((value, lifted))
       shape_bar(i, value, lifted)
+    bars["spacing"] = 3 if n <= 30 else 1
+    show_pointers()
     bar_row = ft.Row(
         columns,
-        spacing=3 if n <= 30 else 1,
+        spacing=bars["spacing"],
         vertical_alignment=ft.CrossAxisAlignment.STRETCH,
         expand=True,
     )
     handles["viz_area"].alignment = None
+    # Flet skips setting a property to a value equal to the one it has, and
+    # a new row of the same numbers compares equal to the old one: the old
+    # (no longer painted) bars would stay on screen. Clear it first.
+    handles["viz_area"].content = None
     if uses_counting_view():
       handles["viz_area"].content = counting_layout(bar_row)
     else:
@@ -607,6 +625,7 @@ def build(page):
       for i, (value, _) in enumerate(bars["shown"]):
         _set_bar_label(bars["labels"][i], value, place, bars["stacked"])
       extra_ui["out_shown"] = [object()] * len(extra_ui["out_shown"])
+    old = list(bars["shown"])
     for i in range(len(st["arr"])):
       now = shown(i)
       if bars["shown"][i] != now:
@@ -617,6 +636,9 @@ def build(page):
         bars["colors"][i] = color
         bars["rects"][i].bgcolor = color
         bars["strips"][i].bgcolor = color
+    show_pointers()
+    if st["moving"]:
+      animate_moves(old, bars["shown"])
     if uses_counting_view():
       paint_counting()
 
@@ -632,6 +654,7 @@ def build(page):
     st["sorted_from"] = None
     st["sorted_to"] = None
     st["marks"] = {}
+    st["pointers"] = {}
     st["lift"] = None
     st["extra"] = None
 
@@ -660,8 +683,8 @@ def build(page):
 
   # --------------------------------------------------------------- playback
   def delay_seconds():
-    speed = handles["speed_slider"].value or 5
-    return max(0.02, 1.0 / (speed ** 1.5))
+    # Sorting has many small steps, so 1x is quick (see neo_ui.SPEEDS).
+    return neo_ui.step_delay(handles, STEP_SECONDS)
 
   def supported():
     if algo_info():
@@ -676,6 +699,7 @@ def build(page):
     st["pair"] = None
     st["swap"] = False
     st["marks"] = {}
+    st["pointers"] = {}
     st["lift"] = None
     st["gen"] = None
     if st["extra"]:
@@ -697,7 +721,8 @@ def build(page):
     if "set_complexity" in handles:
       rows, why = logic.complexity_rows(algo_info())
       if rows:
-        handles["set_complexity"](rows, note=why)
+        handles["set_complexity"](rows, note=why,
+                                  about=(algo_info() or {}).get("about"))
 
   def advance():
     """Run one step of the algorithm. Returns False when it has finished."""
@@ -710,7 +735,11 @@ def build(page):
       return False
     st["taken"] += 1
     logic.count_step(algo_info(), st["counts"], step, state)
-    show_state(step, state)
+    st["moving"] = True    # only real steps slide bars (not step back)
+    try:
+      show_state(step, state)
+    finally:
+      st["moving"] = False
     return True
 
   def show_state(step, state):
@@ -720,6 +749,7 @@ def build(page):
     st["sorted_from"] = state.get("sorted_from")
     st["sorted_to"] = state.get("sorted_to")
     st["marks"] = dict(state.get("marks") or {})
+    st["pointers"] = dict(state.get("pointers") or {})
     lift = state.get("lift")
     st["lift"] = dict(lift) if lift else None
     if uses_counting_view():
@@ -739,8 +769,10 @@ def build(page):
   def step_back():
     """Go back one step. A generator can't run backwards, so the run is
     replayed from the original array up to the step before (without
-    drawing), then that step is drawn. Counts come out the same too."""
-    target = st["taken"] - 1
+    drawing), then that step is drawn. Counts come out the same too.
+    After the run has finished ("Sorted!"), going back shows its last step
+    first (the finished view isn't one of the algorithm's steps)."""
+    target = st["taken"] if st["done"] else st["taken"] - 1
     if target < 0 or not algo_info():
       say("Already at the start. Press Play or Step to begin.")
       return
@@ -847,9 +879,9 @@ def build(page):
     page.update()
 
   def on_size(e):
+    # Applies at once, even mid-run (new_array stops the run), so the bars
+    # always match the slider.
     st["size"] = int(e.control.value)
-    if st["running"]:
-      return  # change the size once the sort has stopped
     new_array(random_values())
     page.update()
 
@@ -900,6 +932,19 @@ def build(page):
   )
 
   def legend_item(color_key, label):
+    if color_key == "digit":   # Radix: a digit marked like on the bars
+      sample = ft.Container(
+          content=ft.Text("7", size=12, weight=ft.FontWeight.W_900,
+                          color=DIGIT_COLOR,
+                          style=ft.TextStyle(
+                              decoration=ft.TextDecoration.UNDERLINE,
+                              decoration_color=DIGIT_COLOR,
+                              decoration_thickness=2)),
+          width=18, height=18, border_radius=5,
+          bgcolor=STATE_COLORS["default"], alignment=ft.Alignment(0, 0))
+      return ft.Row([sample, ft.Text(label, size=12,
+                                     color=neo_ui.TEXT_MUTED)],
+                    spacing=6, tight=True)
     return ft.Row(
         [
             ft.Container(
@@ -919,68 +964,7 @@ def build(page):
     entries = (info or {}).get("legend") or logic.DEFAULT_LEGEND
     legend_row.controls = [legend_item(k, label) for k, label in entries]
 
-  # 2) The code box can be resized with a draggable splitter (double-click
-  #    to reset). Cells that must stay as wide as the box are "linked".
-  linked = []
-
-  def link_width(cell):
-    cell.width = code_box.width
-    linked.append(cell)
-
-  # The grip is a short vertical line; it uses a text-style color so the
-  # light/dark theme switch recolors it.
-  grip = ft.VerticalDivider(width=4, thickness=4, color=neo_ui.DIVIDER)
-
-  def set_code_width(width):
-    width = max(CODE_PANEL_MIN_WIDTH, min(CODE_PANEL_MAX_WIDTH, width))
-    if width == code_box.width:
-      return
-    code_box.width = width
-    for cell in linked:
-      cell.width = width
-    for control in [code_box] + linked:
-      _safe_update(control)
-
-  def drag_amount(e):
-    """Horizontal movement of a drag event (the name varies by Flet version)."""
-    for name in ("delta_x", "primary_delta"):
-      value = getattr(e, name, None)
-      if isinstance(value, (int, float)):
-        return value
-    delta = getattr(e, "local_delta", None) or getattr(e, "delta", None)
-    return getattr(delta, "x", 0) or 0
-
-  def on_drag(e):
-    # Dragging right makes the code box narrower, left makes it wider.
-    set_code_width(code_box.width - drag_amount(e))
-
-  def on_reset_width(e):
-    set_code_width(CODE_PANEL_WIDTH)
-
-  def on_grip_hover(active):
-    def handler(e):
-      grip.color = neo_ui.PRESSED_TEXT if active else neo_ui.DIVIDER
-      _safe_update(grip)
-    return handler
-
-  splitter = ft.GestureDetector(
-      content=ft.Container(
-          content=ft.Container(content=grip, height=44),
-          width=SPLITTER_WIDTH,
-          alignment=ft.Alignment(0, 0),
-          tooltip="Drag to resize, double-click to reset",
-      ),
-      mouse_cursor=ft.MouseCursor.RESIZE_LEFT_RIGHT,
-      drag_interval=10,
-      on_horizontal_drag_update=on_drag,
-      on_double_tap=on_reset_width,
-      on_enter=on_grip_hover(True),
-      on_exit=on_grip_hover(False),
-  )
-  handles["code_box"] = code_box
-  handles["set_code_width"] = set_code_width
-
-  # 3) The Size slider joins the dock (after Speed).
+  # 2) The Size slider joins the dock (after Speed).
   size_box, size_slider = neo_slider(
       logic.MIN_SIZE, logic.MAX_SIZE, DEFAULT_SIZE, width=neo_ui.DOCK_SLIDER_WIDTH,
       on_change=on_size,
@@ -989,12 +973,12 @@ def build(page):
   handles["size_slider"] = size_slider
   handles["value_field"].width = 160
 
-  # 4) Floating Dock layout (see neo_ui.dock_page).
+  # 3) Floating Dock layout (see neo_ui.dock_page).
   buttons = handles["buttons"]
   view = neo_ui.dock_page(
       handles, title=f"{st['algo']} Sort", legend=legend_row,
-      code_box=code_box, splitter=splitter, lang_row=lang_row,
-      status=status, link_width=link_width,
+      code_box=code.box, splitter=code.splitter, lang_row=lang_row,
+      status=status, link_width=code.follow,
       actions=[handles["value_box"], buttons["Create"], buttons["Random"]],
       sliders=[("Size", size_box)],
       compact=[buttons["Random"]],   # Create keeps its label

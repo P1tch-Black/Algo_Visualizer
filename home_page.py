@@ -2,9 +2,9 @@
 
 Layout:
     [ quick-start panel ] [ hero banner                          ]
-    [  Home               ] [ Topics · 6 topics                    ]
-    [  Continue card      ] [ topic card | topic card | topic card ]
-    [  Shortcuts          ] [ topic card | topic card | topic card ]
+    [  Home               ] [ Topics · 7 topics                    ]
+    [  Continue card      ] [ topic card | topic card | topic card | ... ]
+    [  Shortcuts          ] [ topic card | topic card | topic card       ]
     [  About & team       ]
 
 The right side has two "screens" that snap: the hero + topics, and the
@@ -23,6 +23,7 @@ import time
 import flet as ft
 
 import neo_ui
+import palette
 from about_page import SHADOW_ROOM, build_about_sections
 
 from neo_ui import (
@@ -36,23 +37,27 @@ from neo_ui import (
     raised_shadow,
 )
 
-CARD_ICON_COLOR = "#801414"
-CARD_COLUMNS = 3     # topic cards per row; they stretch to fill the space
+CARD_ICON_COLOR = palette.LIGHT["CARD_ICON"]   # dark mode brightens it
+CARD_COLUMNS = 4     # topic cards per row; they stretch to fill the space
 PANEL_WIDTH = 248    # the quick-start panel on the left
 # Topic card sizes (the cards stretch to fill the screen, so these keep
 # them from looking empty).
-CARD_WELL_SIZE = 64      # the icon circle
+CARD_WELL_SIZE = 52      # the icon circle
 CARD_TITLE_SIZE = 20     # "Sorting"
 CARD_TAG_SIZE = 12.5     # "7 algorithms"
 CARD_BLURB_SIZE = 14     # the description
+# Below this page width (the window minus its frame), Home uses its compact
+# layout: the cards are too narrow there for the big icon beside the text.
+COMPACT_BELOW = 1320
+COMPACT_WELL_SIZE = 34
+COMPACT_TITLE_SIZE = 16
+COMPACT_HEADLINE_SIZE = 25
 
-# Hero banner colors. HERO_COLOR follows the theme (it is the accent color);
-# the cream text stays the same in both themes.
-HERO_COLOR = "#801414"
-HERO_TEXT = "#FAF4EC"
+# Hero banner colors: the same in both themes (see palette.py).
+HERO_COLOR = palette.MAROON
+HERO_TEXT = palette.CREAM_ON_MAROON
 HERO_SUBTEXT = "#EBDDD3"
-HERO_BUTTON_INK = "#811414"   # maroon on the cream button, both themes
-                              # (not #801414, which dark mode turns light red)
+HERO_BUTTON_INK = palette.MAROON_FIXED   # maroon on the cream button
 HERO_PANEL = "#29000000"      # the darker box behind the little bar chart
 HERO_BARS = [40, 65, 30, 85, 55, 100, 45, 75, 60]   # % heights
 HERO_BAR_HIGHLIGHT = (3, 4)   # these two are "being compared"
@@ -65,13 +70,16 @@ SNAP_COOLDOWN = 0.7
 # Tag and short description on each topic card. A topic missing here falls
 # back to its subtitle from VIEW_CONFIG.
 TOPIC_INFO = {
+    "Arrays": ("The basics", "Access, update, insert, delete and search in a fixed-size array."),
     "Sorting": ("7 algorithms", "Bubble, selection, insertion, merge, counting, radix and quick sort, step by step."),
-    "Linked List": ("3 types", "Singly, doubly and circular lists: insert, delete and search."),
-    "Stacks": ("LIFO", "Push, pop and peek on a stack of up to 8 items."),
-    "Queues": ("FIFO", "Enqueue, dequeue and peek with an adjustable capacity."),
-    "Trees": ("3 traversals", "Build a binary search tree, then walk it pre-, in- or post-order."),
-    "Graphs": ("3 algorithms", "Dijkstra's shortest paths, plus Prim's and Kruskal's minimum spanning trees."),
+    "Linked List": ("3 types", "Singly, doubly and circular lists: traverse, insert, delete and search."),
+    "Stacks": ("LIFO", "Push, pop and peek, on an array or a linked list."),
+    "Queues": ("FIFO", "Enqueue, dequeue and peek, on an array or a linked list."),
+    "Trees": ("2 kinds", "Binary trees and BSTs: insert, delete, search, min / max, height and 4 traversals."),
+    "Graphs": ("5 algorithms", "BFS, DFS, Dijkstra's, Prim's and Kruskal's, on graphs you can generate and edit."),
 }
+
+FIRST_TOPIC = "Arrays"   # where a new user starts (the Home buttons)
 
 SHORTCUTS = [("Space", "Play / pause"), ("→", "Next step"), ("R", "Reset"),
              ("?", "Help")]
@@ -123,11 +131,14 @@ def _with_hover(card, rest=(6, 12), lifted=(8, 16)):
   return card
 
 
-def build_home(view_config, open_view, on_help=None, get_recent=None):
+def build_home(view_config, open_view, on_help=None, get_recent=None,
+               on_tour=None):
   """view_config: the VIEW_CONFIG dict. open_view: function taking a page
   name (the sidebar's set_view). on_help(): opens the help card.
   get_recent(): (topic name, detail text) of the last topic used, or None.
-  Returns (view, refresh); call refresh() before showing Home."""
+  Returns (view, refresh); call refresh() before showing Home, and
+  view.data["fit"](page width) when the window size changes (a narrow
+  window gets the compact layout)."""
 
   state = {"at": "topics", "about_top": True, "last_snap": 0.0}
 
@@ -137,7 +148,7 @@ def build_home(view_config, open_view, on_help=None, get_recent=None):
                           color=TEXT_PRIMARY, no_wrap=True)
   continue_detail = ft.Text("", size=12, color=TEXT_MUTED, no_wrap=True,
                             overflow=ft.TextOverflow.ELLIPSIS)
-  continue_target = {"name": "Sorting"}
+  continue_target = {"name": FIRST_TOPIC}
 
   continue_card = neo_card(
       ft.Row(
@@ -164,12 +175,12 @@ def build_home(view_config, open_view, on_help=None, get_recent=None):
   hand_cursor(continue_card)
 
   def refresh():
-    """Show the last topic used (or Sorting on the first launch)."""
+    """Show the last topic used (or the first topic on the first launch)."""
     recent = get_recent() if get_recent else None
     if recent and recent[0] in view_config:
       name, detail = recent
     else:
-      name, detail = "Sorting", "Not opened yet: start here"
+      name, detail = FIRST_TOPIC, "Not opened yet: start here"
     continue_target["name"] = name
     continue_name.value = name
     continue_detail.value = detail or "Open it again"
@@ -215,6 +226,9 @@ def build_home(view_config, open_view, on_help=None, get_recent=None):
           + [key_row(k, d) for k, d in SHORTCUTS]
           + [
               ft.Container(expand=True),
+              _link("Take the tour", "EXPLORE_ROUNDED",
+                    lambda e: on_tour() if on_tour else None,
+                    icon_first=True),
               _link("About & team", "GROUPS_ROUNDED", lambda e: go("about"),
                     icon_first=True),
           ],
@@ -278,6 +292,8 @@ def build_home(view_config, open_view, on_help=None, get_recent=None):
       bgcolor=HERO_PANEL,
   )
 
+  hero_headline = ft.Text("Watch every step. Read every line.", size=30,
+                          weight=ft.FontWeight.BOLD, color=HERO_TEXT)
   hero = ft.Container(
       content=ft.Row(
           [
@@ -286,8 +302,7 @@ def build_home(view_config, open_view, on_help=None, get_recent=None):
                       ft.Text("DATA STRUCTURES & ALGORITHMS VISUALIZER",
                               size=12, weight=ft.FontWeight.W_600,
                               color=HERO_SUBTEXT),
-                      ft.Text("Watch every step. Read every line.", size=30,
-                              weight=ft.FontWeight.BOLD, color=HERO_TEXT),
+                      hero_headline,
                       ft.Text(
                           "Each step is drawn on screen while the matching "
                           "line of code lights up beside it, in Pseudocode, "
@@ -297,8 +312,8 @@ def build_home(view_config, open_view, on_help=None, get_recent=None):
                       ft.Container(height=4),
                       ft.Row(
                           [
-                              hero_button("Start with Sorting",
-                                          lambda e: open_view("Sorting"),
+                              hero_button(f"Start with {FIRST_TOPIC}",
+                                          lambda e: open_view(FIRST_TOPIC),
                                           primary=True),
                               hero_button("Shortcuts (?)", on_help_click,
                                           primary=False),
@@ -322,6 +337,14 @@ def build_home(view_config, open_view, on_help=None, get_recent=None):
   )
 
   # ================================================== topic cards
+  # Each card has two layouts, and set_compact() shows one of them:
+  #   wide:     (icon)  Title                compact:  (icon)
+  #                     [tag]                          Title
+  #             description (full width)               description
+  # Both give the description the card's full width (four cards share a
+  # row); the compact one, for a narrow window (see COMPACT_BELOW), also
+  # puts the title under the icon so it is never cut. Both stay in the card (one hidden),
+  # so the dark-mode switch reaches both.
   def topic_card(name, icon, tag, blurb):
     tag_box = ft.Container(
         content=ft.Text(tag, size=CARD_TAG_SIZE, weight=ft.FontWeight.W_600,
@@ -330,48 +353,74 @@ def build_home(view_config, open_view, on_help=None, get_recent=None):
         border_radius=13,
         border=ft.Border.all(1, neo_ui.INSET_BORDER),
     )
+
+    def title(size):
+      return ft.Text(name, size=size, weight=ft.FontWeight.BOLD,
+                     color=TEXT_PRIMARY, no_wrap=True,
+                     overflow=ft.TextOverflow.ELLIPSIS)
+
+    def description(lines):
+      return ft.Text(blurb, size=CARD_BLURB_SIZE, color=TEXT_MUTED,
+                     max_lines=lines, overflow=ft.TextOverflow.ELLIPSIS)
+
+    wide = ft.Column(
+        [
+            ft.Row(
+                [icon_well(icon, CARD_ICON_COLOR, size=CARD_WELL_SIZE,
+                           icon_size=round(CARD_WELL_SIZE * 0.47)),
+                 ft.Column([title(CARD_TITLE_SIZE), tag_box], spacing=6,
+                           tight=True, expand=True,
+                           horizontal_alignment=ft.CrossAxisAlignment.START)],
+                spacing=14,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            description(3),
+        ],
+        spacing=12,
+        tight=True,
+    )
+    compact = ft.Column(
+        [
+            icon_well(icon, CARD_ICON_COLOR, size=COMPACT_WELL_SIZE,
+                      icon_size=round(COMPACT_WELL_SIZE * 0.5)),
+            title(COMPACT_TITLE_SIZE),
+            description(2),
+        ],
+        spacing=6,
+        tight=True,
+        alignment=ft.MainAxisAlignment.CENTER,
+        visible=False,
+        data="compact card",   # (the tests find it by this)
+    )
     card = neo_card(
-        ft.Row(
-            [
-                icon_well(icon, CARD_ICON_COLOR, size=CARD_WELL_SIZE,
-                          icon_size=round(CARD_WELL_SIZE * 0.47)),
-                ft.Column(
-                    [
-                        ft.Row(
-                            [
-                                ft.Text(name, size=CARD_TITLE_SIZE,
-                                        weight=ft.FontWeight.BOLD,
-                                        color=TEXT_PRIMARY, no_wrap=True),
-                                tag_box,
-                            ],
-                            spacing=10,
-                            wrap=True,
-                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                        ),
-                        ft.Text(blurb, size=CARD_BLURB_SIZE, color=TEXT_MUTED,
-                                max_lines=3,
-                                overflow=ft.TextOverflow.ELLIPSIS),
-                    ],
-                    spacing=6,
-                    tight=True,
-                    expand=True,
-                ),
-            ],
-            spacing=18,
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-        ),
+        ft.Column([wide, compact], spacing=0, tight=True,
+                  alignment=ft.MainAxisAlignment.CENTER),
         padding=ft.Padding.symmetric(horizontal=22, vertical=16),
         radius=18,
         expand=True,   # width: shares the row; height: fills the row
         ink=True,
         on_click=lambda e: open_view(name),
+        alignment=ft.Alignment(-1, 0),
     )
+    layouts.append((wide, compact))
     return hand_cursor(_with_hover(card))
 
+  layouts = []   # (wide, compact) of every card
   cards = []
   for name, (icon, kwargs) in view_config.items():
     tag, blurb = TOPIC_INFO.get(name, ("", kwargs.get("subtitle", "")))
     cards.append(topic_card(name, icon, tag, blurb))
+
+  def set_compact(on):
+    """The narrow-window layout (on) or the roomy one: smaller cards with
+    the description below, and the banner without its little chart (so
+    its headline fits on one line and the cards get more height)."""
+    for wide, compact in layouts:
+      wide.visible, compact.visible = not on, on
+    hero_chart.visible = not on
+    hero_headline.size = COMPACT_HEADLINE_SIZE if on else 30
+    hero.padding = (ft.Padding.symmetric(horizontal=26, vertical=20) if on
+                    else ft.Padding.symmetric(horizontal=30, vertical=26))
 
   rows = []
   for i in range(0, len(cards), CARD_COLUMNS):
@@ -486,6 +535,16 @@ def build_home(view_config, open_view, on_help=None, get_recent=None):
       expand=True,
   )
 
+  def fit(width):
+    """Pick the layout for this page width (see COMPACT_BELOW). Returns
+    True if it changed (then update the page)."""
+    on = isinstance(width, (int, float)) and 0 < width < COMPACT_BELOW
+    if on == state.get("compact"):
+      return False
+    state["compact"] = on
+    set_compact(on)
+    return True
+
   refresh()
   view = ft.Row(
       [panel, wheel_area],
@@ -493,4 +552,5 @@ def build_home(view_config, open_view, on_help=None, get_recent=None):
       expand=True,
       vertical_alignment=ft.CrossAxisAlignment.STRETCH,
   )
+  view.data = {"fit": fit}   # main.py calls it with the page width
   return view, refresh

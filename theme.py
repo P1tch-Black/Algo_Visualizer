@@ -1,4 +1,4 @@
-"""Light / dark themes for AlgoLens, plus the sun/moon toggle switch.
+"""Light / dark mode for AlgoLens.
 
 How it works: every control in the app was built with the light colors, so
 switching themes walks through all of them and swaps each light color for
@@ -6,61 +6,13 @@ its dark twin (and back). The neo_ui palette variables are swapped too, so
 anything styled later (hover, pressed-in items, selected chips) follows the
 current theme.
 
-To tweak a color, edit LIGHT or DARK below. Each role is used like this:
-    BASE            page and card background
-    SHADOW_DARK     the shadow on the bottom-right of raised items
-    SHADOW_LIGHT    the highlight on the top-left of raised items
-    TEXT_PRIMARY    main text            TEXT_MUTED   secondary text
-    DIVIDER         thin lines           PRESSED_TEXT text of selected items
-    NAV_ICON        sidebar icons        CARD_ICON    Home card icons
-    INSET_A/B       pressed-in fill (dark corner / light corner)
-    INSET_BORDER    pressed-in outline   PILL         (old switch track, unused)
-    HIGHLIGHT       the active line in the live code panel (Sorting page)
-    ACCENT          play button, sliders and other highlighted controls
+The colors themselves (LIGHT, DARK and the fixed ones) are in palette.py.
 """
 
 import flet as ft
 
 import neo_ui
-
-LIGHT = dict(
-    BASE="#EFE9E0",
-    SHADOW_DARK="#CDC1AF",
-    SHADOW_LIGHT="#FDFCFA",
-    TEXT_PRIMARY="#3A3430",
-    TEXT_MUTED="#6F655C",
-    DIVIDER="#DED4C6",
-    PRESSED_TEXT="#801414",
-    NAV_ICON="#5A524C",
-    CARD_ICON="#801414",
-    INSET_A="#E2D9CB",
-    INSET_B="#F7F2EA",
-    INSET_BORDER="#DCD2C3",
-    HIGHLIGHT="#EBD6CF",
-    ACCENT="#801414",
-    PILL="#C4BAAB",
-)
-
-DARK = dict(
-    BASE="#2A2724",
-    SHADOW_DARK="#1A1816",
-    SHADOW_LIGHT="#38342F",
-    TEXT_PRIMARY="#EDE6DC",
-    TEXT_MUTED="#A39A8F",
-    DIVIDER="#3D3935",
-    # Red text and icons in dark mode (selected chips, highlighted code,
-    # complexity values, job titles, card icons...): a brighter red, because
-    # the sidebar maroon is hard to see on the dark background.
-    PRESSED_TEXT="#D21404",
-    NAV_ICON="#CFC6BA",
-    CARD_ICON="#D21404",      # Home/About icons (same red as the text)
-    INSET_A="#211F1C",
-    INSET_B="#2F2B28",
-    INSET_BORDER="#3A3631",
-    HIGHLIGHT="#4A3634",
-    ACCENT="#801414",         # play, sliders, hero: the sidebar maroon (was #C04848)
-    PILL="#1D1B19",
-)
+from palette import DARK, LIGHT, POINTER
 
 # Which roles count as text-like colors, surfaces, and shadows.
 _COLOR_ROLES = (
@@ -74,17 +26,20 @@ _SHADOW_ROLES = ("BASE", "SHADOW_DARK", "SHADOW_LIGHT")
 
 _state = {"mode": "light"}
 
-# The accent (play button, sliders) lives here. Setting it on neo_ui at import
-# time means every control built afterwards uses it, with no neo_ui edit.
-neo_ui.ACCENT = LIGHT["ACCENT"]
-
-
-def current_mode():
-  return _state["mode"]
-
 
 def _table(roles, src, dst):
   return {src[r].lower(): dst[r] for r in roles}
+
+
+def _with_fixed(color_map, src):
+  """Add the colors that have a light and a dark version outside the
+  palette roles (the pointer purple)."""
+  to_dark = src is LIGHT
+  table = dict(color_map)
+  a, b = (POINTER["light"], POINTER["dark"]) if to_dark else (
+      POINTER["dark"], POINTER["light"])
+  table[a.lower()] = b
+  return table
 
 
 def _swap(value, table):
@@ -199,7 +154,7 @@ def apply_theme(mode, page, roots):
     return
   src, dst = (LIGHT, DARK) if mode == "dark" else (DARK, LIGHT)
 
-  color_map = _table(_COLOR_ROLES, src, dst)
+  color_map = _with_fixed(_table(_COLOR_ROLES, src, dst), src)
   surface_map = _table(_SURFACE_ROLES, src, dst)
   shadow_map = _table(_SHADOW_ROLES, src, dst)
 
@@ -227,7 +182,7 @@ def match_theme(roots):
   Doesn't update the page; the caller does that."""
   if _state["mode"] != "dark":
     return  # everything is built with the light colors already
-  color_map = _table(_COLOR_ROLES, LIGHT, DARK)
+  color_map = _with_fixed(_table(_COLOR_ROLES, LIGHT, DARK), LIGHT)
   _recolor_tree(
       roots,
       color_map,
@@ -235,85 +190,3 @@ def match_theme(roots):
       _table(_SHADOW_ROLES, LIGHT, DARK),
       _text_table(color_map, LIGHT, DARK),
   )
-
-
-# ---------------------------------------------------------
-# Sun / moon toggle switch
-# ---------------------------------------------------------
-def build_theme_switch(on_toggle, dark=False):
-  """A neomorphic switch: a pressed-in track with a raised knob.
-  The knob carries the current mode's icon (sun or moon) and slides to the
-  other side; the empty side shows the other mode's icon, faded.
-  on_toggle(is_dark) is called when it is clicked.
-  Returns (control, set_dark)."""
-  width, height, pad = 64, 34, 4
-  knob_size = height - 2 * pad
-  slide = ft.Animation(260, ft.AnimationCurve.EASE_IN_OUT)
-
-  def icon_for(is_dark):
-    return ft.Icons.DARK_MODE_ROUNDED if is_dark else ft.Icons.LIGHT_MODE_ROUNDED
-
-  # The faded icon on the empty side of the track.
-  hint_icon = ft.Icon(icon_for(True), size=15, color=neo_ui.TEXT_MUTED)
-  hint_layer = ft.Container(
-      content=hint_icon,
-      width=width,
-      height=height,
-      padding=ft.Padding.symmetric(horizontal=10),
-  )
-  # The raised knob, with the current mode's icon.
-  knob_icon = ft.Icon(icon_for(False), size=16, color=neo_ui.PRESSED_TEXT)
-  knob = ft.Container(
-      content=knob_icon,
-      width=knob_size,
-      height=knob_size,
-      border_radius=knob_size / 2,
-      alignment=ft.Alignment(0, 0),
-      bgcolor=neo_ui.BASE,
-      shadow=neo_ui.raised_shadow(2, 5),
-  )
-  knob_layer = ft.Container(
-      content=knob,
-      width=width,
-      height=height,
-      padding=pad,
-      animate=slide,
-  )
-  pill = ft.Container(
-      width=width,
-      height=height,
-      border_radius=height / 2,
-      tooltip="Light / dark mode",
-      content=ft.Stack([hint_layer, knob_layer], width=width, height=height),
-  )
-  neo_ui.make_inset(pill)  # pressed-in track, like the text boxes
-  neo_ui.hand_cursor(pill)
-
-  def set_picture(icon_control, value):
-    if hasattr(icon_control, "icon"):  # newer Flet
-      icon_control.icon = value
-    else:
-      icon_control.name = value
-
-  def paint(is_dark):
-    # Only positions and pictures change here; colors follow the theme
-    # switch itself (apply_theme recolors everything).
-    knob_layer.alignment = ft.Alignment(1 if is_dark else -1, 0)
-    hint_layer.alignment = ft.Alignment(-1 if is_dark else 1, 0)
-    set_picture(knob_icon, icon_for(is_dark))
-    set_picture(hint_icon, icon_for(not is_dark))
-
-  is_dark_now = {"v": dark}
-  paint(dark)
-
-  def set_dark(value):
-    is_dark_now["v"] = value
-    paint(value)
-    pill.update()
-
-  def on_click(e):
-    set_dark(not is_dark_now["v"])
-    on_toggle(is_dark_now["v"])
-
-  pill.on_click = on_click
-  return pill, set_dark

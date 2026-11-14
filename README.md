@@ -8,7 +8,8 @@ AlgoLens lets you watch algorithms run one step at a time. Each step is drawn on
 
 ## ✨ Features
 
-- **Animated splash screen:** the logo pops in and the ribbon unfolds while the topics load behind it.
+- **Animated splash screen:** the logo spins in, the ribbon unfolds and the name types itself in, while a glowing progress bar and the topic chips show each topic loading (plus a tip and a live mini bubble sort).
+- **First-run tour:** an 8-step walkthrough with live illustrations opens the first time AlgoLens starts; take it again anytime from Help (?) or Home.
 - **Step-by-step playback:** one Play/Pause button (like a music player), plus Step, Step back and Reset, with a speed slider.
 - **Live code panel:** the current line is highlighted as the algorithm runs. Switch between **Pseudocode, C, C++, Java and Python**, and zoom the code from 80% to 160%.
 - **Learning strip:** live counters (comparisons, swaps, edges checked…) and the time and space complexity of each algorithm, with a short note on why.
@@ -23,12 +24,13 @@ AlgoLens lets you watch algorithms run one step at a time. Each step is drawn on
 
 | Topic | What you can do |
 |---|---|
+| **Arrays** | Access, Update, Insert, Delete and Search on a fixed-size array, with the shifting shown slot by slot (Play alone traverses it) |
 | **Sorting** | Bubble, Selection, Insertion, Merge, Counting, Radix and Quick Sort, with count/output panels for Counting and Radix |
-| **Linked List** | Singly, Doubly and Circular lists: insert, delete and search by value or position |
-| **Stacks** | Push, Pop, Peek and Clear on a fixed-size stack |
-| **Queues** | Enqueue, Dequeue, Peek and Clear, with an adjustable capacity |
-| **Trees** | Build a Binary Search Tree and run Pre-order, In-order and Post-order traversals |
-| **Graphs** | Dijkstra's shortest paths, plus Prim's and Kruskal's minimum spanning trees, on one weighted graph |
+| **Linked List** | Singly, Doubly and Circular lists: traverse (just press Play), insert, delete and search by value or position |
+| **Stacks** | Push, Pop, Peek and Clear, built on an array or a linked list |
+| **Queues** | Enqueue, Dequeue, Peek and Clear, built on an array (adjustable capacity) or a linked list |
+| **Trees** | Binary Tree (level-order insert, BFS search, delete with the deepest node) and Binary Search Tree (insert, search, delete with all three cases, min / max), plus height and Pre-, In-, Post- and Level-order traversals, with the queue and the call stack shown |
+| **Graphs** | BFS and DFS (with the queue / call stack), Dijkstra's shortest paths, and Prim's and Kruskal's minimum spanning trees, on the classic graph or a random one (Random, Nodes slider) that you can edit (A-D 7 adds an edge); see it as an adjacency list or matrix too |
 
 ## ⌨️ Keyboard Shortcuts
 
@@ -70,10 +72,12 @@ Algo_Visualizer/
 ├── home_page.py         # Welcome screen with topic cards
 ├── about_page.py        # About page, Meet the Team and the help card
 ├── neo_ui.py            # Neomorphic UI components (cards, buttons, sliders…)
-├── theme.py             # Light/dark palettes and the theme switch
+├── palette.py           # Every shared color: the light and dark themes
+├── theme.py             # Switches the whole app between light and dark
 ├── Images/              # Logo, app icon and splash picture
 │   └── about/           # Team photo and member photos
 ├── docs/                # Research paper and project documentation
+├── tests/               # Automated tests (see "Running the tests")
 └── topics/
     ├── __init__.py      # List of topics shown in the sidebar
     ├── code_panel.py    # Shared live code panel
@@ -91,6 +95,23 @@ Each topic has two files. The `*_logic.py` file holds the algorithm and produces
 1. Create `topics/your_topic_logic.py`, with a generator that `yield`s each step.
 2. Create `topics/your_topic.py`, with `NAME`, `ICON`, `CONFIG` and a `build(page)` function.
 3. Add it to the `TOPICS` list in `topics/__init__.py`.
+
+## 🧪 Running the tests
+
+From the project folder:
+
+```bash
+python -m unittest
+```
+
+They take a few seconds and open no window. They check that:
+
+- every algorithm gives the right answer (compared with simple reference versions),
+- every step highlights a real line of code, and the C / C++ listings declare each function before calling it,
+- every page builds and every button works, including bad input,
+- switching to dark mode and back restores every color.
+
+Run them before you push a change.
 
 ## 📄 Documentation
 

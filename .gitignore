@@ -5,3 +5,6 @@ venv/
 .vscode/
 build/
 dist/
+installer/
+.venv-build/
+*.spec
